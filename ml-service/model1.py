@@ -17,17 +17,8 @@ from lxml import etree
 import httpx
 
 from cloudtemple import chat_completion
-
-SUMMARY_WORD_LIMIT = int(os.getenv("SUMMARY_WORD_LIMIT", "50"))
-LLM_BACKEND = os.getenv("LLM_BACKEND", "ollama").lower()
-LLAMACPP_BASE_URL = os.getenv("LLAMACPP_BASE_URL", "").rstrip("/")
-OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
-MODEL1_NAME = os.getenv("MODEL1_NAME", "gpt-oss:20b")
-MODEL1_REASONING_EFFORT = os.getenv("MODEL1_REASONING_EFFORT", "low")
-MAX_NEW_TOKENS = int(os.getenv("MAX_NEW_TOKENS", "2000"))
-# See model0.py's NUM_THREAD comment -- Ollama defaults to n_threads=1
-# unless told otherwise per-request.
-NUM_THREAD = int(os.getenv("OLLAMA_NUM_THREAD", str(os.cpu_count() or 1)))
+from config import StepConfig, load_config
+from context_window import estimate_tokens, history_budget, newest_that_fit
 
 FEWSHOTS_BLOCK = """
 EXAMPLES (for reference only)
@@ -181,10 +172,14 @@ def compute_curr_depth_upto(events: List[Event], idx: int) -> int:
     return curr
 
 
-def make_flush_package(events: List[Event], upto_idx: int, K: int = 1, N: int = 10) -> Dict:
+def make_flush_package(events: List[Event], upto_idx: int, K: int = 1, neighbor_budget_tokens: int = 0) -> Dict:
+    """Targets plus a sliding window of earlier annotations.
+
+    The window holds the newest earlier events whose "id/depth/summary" lines
+    fit `neighbor_budget_tokens` (0 means no neighbors).
+    """
     target_idxs = list(range(max(0, upto_idx - K + 1), upto_idx + 1))
-    start_neigh = max(0, target_idxs[0] - N)
-    neighbor_idxs = list(range(start_neigh, target_idxs[0]))
+    neighbor_idxs = list(range(0, target_idxs[0]))
 
     def get_sum(i):
         return events[i].summary_xml if (0 <= i < len(events) and events[i].summary_xml) else "???"
@@ -192,7 +187,10 @@ def make_flush_package(events: List[Event], upto_idx: int, K: int = 1, N: int = 
     def get_dep(i):
         return events[i].depth_xml if (0 <= i < len(events) and events[i].depth_xml is not None) else 999
 
-    neighbor_info = [f"- id={i} depth={get_dep(i)}  summary={get_sum(i)}" for i in neighbor_idxs]
+    neighbor_info = newest_that_fit(
+        [f"- id={i} depth={get_dep(i)}  summary={get_sum(i)}" for i in neighbor_idxs],
+        neighbor_budget_tokens,
+    )
     target_events = [events[i].xml for i in target_idxs if 0 <= i < len(events)]
 
     return {
@@ -203,7 +201,7 @@ def make_flush_package(events: List[Event], upto_idx: int, K: int = 1, N: int = 
     }
 
 
-def build_instruction(pkg: dict) -> str:
+def build_instruction(pkg: dict, summary_word_limit: int = 50) -> str:
     MAX_CHARS = 3000
     truncated_targets = []
 
@@ -219,6 +217,12 @@ def build_instruction(pkg: dict) -> str:
             truncated_targets.append(f'<target id="{i}">\n{xml}\n</target>')
 
     targets_xml = "\n".join(truncated_targets)
+    neighbor_lines = pkg.get("neighbor_info") or []
+    # Same shape as the few-shot examples ("neighbor_tail:" followed by lines).
+    neighbors_block = (
+        "\n  <neighbor_tail>\n" + "\n".join(f"  {line}" for line in neighbor_lines) + "\n  </neighbor_tail>"
+        if neighbor_lines else ""
+    )
 
     return f"""<task>
 You are an expert terminal session annotator. Identify goals/subgoals and generate concise action summaries.
@@ -243,7 +247,7 @@ You are an expert terminal session annotator. Identify goals/subgoals and genera
 <output_format>
 You MUST wrap your reasoning in <think>...</think> tags.
 After the closing </think> tag, you MUST output EXACTLY ONE valid JSON object on a new line. Do not output anything after the JSON.
-{{"annotation": "<action summary ≤{SUMMARY_WORD_LIMIT} words>", "depth": <integer ≥ -1>}}
+{{"annotation": "<action summary ≤{summary_word_limit} words>", "depth": <integer ≥ -1>}}
 </output_format>
 
 DEPTH SEMANTICS:
@@ -255,7 +259,7 @@ DEPTH SEMANTICS:
 {FEWSHOTS_BLOCK}
 </examples>
 
-<inputs>
+<inputs>{neighbors_block}
   <curr_depth>{pkg.get("currDepth", 0)}</curr_depth>
   <target_events>\n{targets_xml}\n  </target_events>
 </inputs>"""
@@ -283,40 +287,44 @@ def parse_depth_summary_pairs(text: str) -> List[Tuple[int, str]]:
     return out
 
 
-async def generate(client: httpx.AsyncClient, instruction: str, *, defer_long_retries: bool = False) -> str:
-    if LLM_BACKEND == "cloudtemple":
+async def generate(client: httpx.AsyncClient, instruction: str, step: Optional[StepConfig] = None, *, defer_long_retries: bool = False) -> str:
+    """Send one annotation prompt to the configured summary model; return its text."""
+    step = step or load_config().steps["annotate"]
+
+    if step.is_chat:
         return await chat_completion(
             client,
-            model=MODEL1_NAME,
+            model=step.model,
             prompt=instruction,
-            max_tokens=MAX_NEW_TOKENS,
+            max_tokens=step.max_tokens,
+            timeout_seconds=step.timeout_seconds,
+            base_url=step.base_url,
+            api_key=step.api_key,
+            max_attempts=step.max_attempts,
             defer_long_retries=defer_long_retries,
-            timeout_seconds=float(
-                os.getenv("CLOUDTEMPLE_MODEL1_TIMEOUT_SECONDS", "600")
-            ),
         )
 
-    if LLM_BACKEND == "llamacpp":
-        if not LLAMACPP_BASE_URL:
-            raise ValueError("LLAMACPP_BASE_URL must be configured")
+    if step.backend == "llamacpp":
+        if not step.base_url:
+            raise ValueError("The annotate step needs a base URL for llama.cpp")
 
         chunks: list[str] = []
         truncated = False
 
         async with client.stream(
             "POST",
-            f"{LLAMACPP_BASE_URL}/chat/completions",
+            f"{step.base_url}/chat/completions",
             json={
-                "model": MODEL1_NAME,
+                "model": step.model,
                 "messages": [{"role": "user", "content": instruction}],
                 "stream": True,
                 "temperature": 0.0,
-                "max_tokens": MAX_NEW_TOKENS,
+                "max_tokens": step.max_tokens,
                 "repeat_penalty": 1.2,
             },
             timeout=httpx.Timeout(
                 connect=30.0,
-                read=1800.0,
+                read=step.timeout_seconds,
                 write=30.0,
                 pool=30.0,
             ),
@@ -344,24 +352,25 @@ async def generate(client: httpx.AsyncClient, instruction: str, *, defer_long_re
             )
         return "".join(chunks)
 
-    if LLM_BACKEND != "ollama":
-        raise ValueError(f"Unsupported LLM_BACKEND: {LLM_BACKEND}")
+    if step.backend != "ollama":
+        raise ValueError(f"Unsupported backend: {step.backend}")
 
     resp = await client.post(
-        f"{OLLAMA_URL}/api/chat",
+        f"{step.base_url}/api/chat",
         json={
-            "model": MODEL1_NAME,
+            "model": step.model,
             "messages": [{"role": "user", "content": instruction}],
             "stream": False,
-            "think": MODEL1_REASONING_EFFORT,
+            "think": step.reasoning_effort,
             "options": {
                 "temperature": 0.0,
-                "num_predict": MAX_NEW_TOKENS,
+                "num_predict": step.max_tokens,
                 "repeat_penalty": 1.2,
-                "num_thread": NUM_THREAD,
+                # Ollama defaults to n_threads=1 unless told per request.
+                "num_thread": step.num_thread,
             },
         },
-        timeout=600.0,
+        timeout=step.timeout_seconds,
     )
     resp.raise_for_status()
     data = resp.json()
@@ -380,6 +389,7 @@ async def annotate_one(
     events: List[Event],
     upto: int,
     client: httpx.AsyncClient,
+    step: Optional[StepConfig] = None,
     *,
     defer_long_retries: bool = False,
 ) -> Optional[Dict[str, object]]:
@@ -389,17 +399,22 @@ async def annotate_one(
     model gave no usable answer for an oversized event. Because it reads no
     event after `upto`, events can be appended while earlier ones are annotated.
     """
+    step = step or load_config().steps["annotate"]
     success = False
     invalid_response_seen = False
     text = ""
     pkg: Dict = {}
     retry_options = {"defer_long_retries": True} if defer_long_retries else {}
 
-    for attempt_N in [10, 5, 2, 0]:
-        pkg = make_flush_package(events, upto, N=attempt_N)
-        instr = build_instruction(pkg)
+    # Window size: whatever the context buffer leaves after the fixed prompt and
+    # the answer. If the server still says it is too long, shrink the window.
+    base_tokens = estimate_tokens(build_instruction(make_flush_package(events, upto), step.summary_word_limit))
+    budget = history_budget(base_tokens, step.max_tokens)
+    for attempt_budget in dict.fromkeys([budget, budget // 2, budget // 5, 0]):
+        pkg = make_flush_package(events, upto, neighbor_budget_tokens=attempt_budget)
+        instr = build_instruction(pkg, step.summary_word_limit)
         try:
-            text = await generate(client, instr, **retry_options)
+            text = await generate(client, instr, step, **retry_options)
             if parse_depth_summary_pairs(text):
                 success = True
                 break
@@ -431,13 +446,15 @@ async def annotate_events(
     events: List[Event],
     client: httpx.AsyncClient,
     progress_callback: Optional[ProgressCallback] = None,
+    step: Optional[StepConfig] = None,
     *,
     defer_long_retries: bool = False,
 ) -> Dict[int, Dict[str, object]]:
+    step = step or load_config().steps["annotate"]
     pred: Dict[int, Dict[str, object]] = {}
 
     for upto in range(len(events)):
-        result = await annotate_one(events, upto, client, defer_long_retries=defer_long_retries)
+        result = await annotate_one(events, upto, client, step, defer_long_retries=defer_long_retries)
         if result is not None:
             pred[upto] = result
 
