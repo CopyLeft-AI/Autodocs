@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+source "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
+source "$(dirname -- "${BASH_SOURCE[0]}")/prod-lock.sh"
+load_config
+
+require_command ssh
+require_command make
+
+owner="$$-$AUTODOCS_RELEASE"
+
+info "Reserviere globale Deployment-Sperre auf PROD."
+prod_lock_acquire "$owner"
+
+trap 'prod_lock_release "$owner"' EXIT
+
+info "PROD-Sperre aktiv. Starte Make-Dateiziele."
+
+AUTODOCS_DEPLOY_LOCK_HELD=1 \
+    make --no-print-directory -C "$DEPLOY_DIR" \
+    "$AUTODOCS_STATE_DIR/deployed.done"
+
+info "Deployment-Dateiziele erfolgreich abgeschlossen."
+
+info "Pruefe Ziel-Release unter aktiver PROD-Sperre."
+"$DEPLOY_DIR/scripts/verify.sh" --expected-release
+
+info "Deployment und Abschlusspruefung erfolgreich."
