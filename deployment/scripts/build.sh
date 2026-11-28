@@ -90,7 +90,11 @@ install -o root -g autodocs-web -m 0640 \
     "\$active_web/.env.local" \
     "\$web/.env.local"
 
-npm --prefix "\$web" ci --no-audit --no-fund
+npm --prefix "\$web" ci --no-audit --no-fund \
+    --fetch-retries=6 \
+    --fetch-retry-mintimeout=20000 \
+    --fetch-retry-maxtimeout=120000 \
+    --fetch-timeout=300000
 
 env NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 \
     npm --prefix "\$web" run build
