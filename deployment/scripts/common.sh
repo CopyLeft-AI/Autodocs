@@ -45,7 +45,7 @@ load_config() {
     PROD_ML_HEALTH_URL="${PROD_ML_HEALTH_URL:-http://127.0.0.1:8500/health}"
 
     AUTODOCS_RELEASE="${AUTODOCS_RELEASE:-$(git -C "$REPO_ROOT" rev-parse HEAD)}"
-    AUTODOCS_STATE_DIR="${AUTODOCS_STATE_DIR:-$DEPLOY_DIR/state/production/$AUTODOCS_RELEASE}"
+    AUTODOCS_STATE_DIR="${AUTODOCS_STATE_DIR:-/home/demo/.local/state/autodocs-deployment/production/$AUTODOCS_RELEASE}"
 
     [[ "$AUTODOCS_RELEASE" =~ ^[0-9a-f]{40}$ ]] ||
         die "Ungueltiger Release-Commit: $AUTODOCS_RELEASE"
