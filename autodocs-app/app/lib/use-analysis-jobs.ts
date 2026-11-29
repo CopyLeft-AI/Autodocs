@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MlJobControlAction, MlJobStatus } from '@/app/lib/server/ml-jobs';
 
 const POLL_INTERVAL_MILLISECONDS = 1000;
+const DISCOVERY_INTERVAL_MILLISECONDS = 4000;
 const SETTLED_STATES: ReadonlyArray<MlJobStatus['status']> = ['completed', 'failed', 'cancelled'];
 
 /** True while the ML service may still change this job's progress. */
@@ -18,6 +19,7 @@ interface JobListResponse {
 }
 
 interface AnalysisJobsOptions {
+    sessionId?: string;
     /** Called once per job when its finished result has been saved as a session. */
     onJobSaved?: () => void;
 }
@@ -59,7 +61,7 @@ async function readMessage(response: Response, fallback: string): Promise<string
  * unfinished ones, and sends pause/resume/cancel/delete requests. Several jobs
  * can be active at once; each is tracked independently.
  */
-export function useAnalysisJobs({ onJobSaved }: AnalysisJobsOptions = {}): AnalysisJobs {
+export function useAnalysisJobs({ onJobSaved, sessionId }: AnalysisJobsOptions = {}): AnalysisJobs {
     const [jobs, setJobs] = useState<MlJobStatus[]>([]);
     const [isEnabled, setIsEnabled] = useState(false);
     const [isResolved, setIsResolved] = useState(false);
@@ -113,7 +115,10 @@ export function useAnalysisJobs({ onJobSaved }: AnalysisJobsOptions = {}): Analy
 
         const restoreJobs = async (): Promise<void> => {
             try {
-                const response = await fetchWithRefresh('/api/terminal-session-jobs');
+                const listUrl = sessionId
+                    ? `/api/terminal-session-jobs?sessionId=${encodeURIComponent(sessionId)}`
+                    : '/api/terminal-session-jobs';
+                const response = await fetchWithRefresh(listUrl);
 
                 if (isDisposed) return;
                 if (response.status === 401) {
@@ -130,7 +135,10 @@ export function useAnalysisJobs({ onJobSaved }: AnalysisJobsOptions = {}): Analy
 
                 setIsEnabled(body.enabled === true);
                 const restored = body.jobs ?? [];
-                setJobs(restored);
+                setJobs((current) => [
+                    ...current,
+                    ...restored.filter((job) => !current.some((existing) => existing.id === job.id) && !savedJobIdsReference.current.has(job.id)),
+                ]);
                 // Finished-but-unsaved jobs are saved by the detail endpoint.
                 await Promise.all(restored.filter((job) => job.status === 'completed').map((job) => pollJob(job.id)));
             } catch (error) {
@@ -140,11 +148,21 @@ export function useAnalysisJobs({ onJobSaved }: AnalysisJobsOptions = {}): Analy
             }
         };
 
-        void restoreJobs();
+        let discovering = false;
+        const discover = () => {
+            if (discovering) return;
+            discovering = true;
+            void restoreJobs().finally(() => { discovering = false; });
+        };
+        discover();
+        const timer = sessionId && !isAuthenticationExpired
+            ? setInterval(() => { if (!document.hidden) discover(); }, DISCOVERY_INTERVAL_MILLISECONDS)
+            : null;
         return () => {
             isDisposed = true;
+            if (timer !== null) clearInterval(timer);
         };
-    }, [pollJob]);
+    }, [pollJob, sessionId, isAuthenticationExpired]);
 
     const hasUnsettledJob = jobs.some((job) => !isJobSettled(job));
     const unsettledIds = jobs.filter((job) => !isJobSettled(job)).map((job) => job.id).join(',');

@@ -2,10 +2,10 @@
 
 import {
     IconAlertTriangle, IconBan, IconCheck, IconCircleDashed, IconActivity, IconClock,
-    IconPlayerPause, IconPlayerPlay, IconPlayerStop, IconTimelineEvent, IconTrash, IconX,
+    IconPlayerPause, IconPlayerPlay, IconPlayerStop, IconTrash, IconX,
 } from '@tabler/icons-react';
-import { useState, type ReactNode } from 'react';
-import { Modal } from './Modal';
+import type { ReactNode } from 'react';
+import { InferenceLog } from './InferenceLog';
 import { describeResources, formatEta, formatSeconds } from '@/app/lib/job-format';
 import type { MlJobControlAction, MlJobStatus } from '@/app/lib/server/ml-jobs';
 
@@ -89,11 +89,6 @@ interface UploadProgressPanelProperties {
 
 /** Live progress of one analysis job, with its pause/resume/cancel/delete controls. */
 export function UploadProgressPanel({ job, isBusy, onControl, onDelete, onDismiss }: UploadProgressPanelProperties) {
-    const [showLog, setShowLog] = useState(false);
-    const timeline = [...new Map([...(job.inferenceErrors ?? []), ...job.timeline].map((event) => [JSON.stringify(event), event])).values()]
-        .sort((first, second) => second.at.localeCompare(first.at));
-    const latestInference = [...job.timeline].reverse().find((event) => event.kind.startsWith('inference-'));
-    const retrying = latestInference?.kind === 'inference-retry';
     const failed = job.status === 'failed';
     const cancelled = job.status === 'cancelled';
     const complete = job.status === 'completed';
@@ -126,10 +121,7 @@ export function UploadProgressPanel({ job, isBusy, onControl, onDelete, onDismis
             </div>
 
             <div className="flex flex-wrap items-center gap-2 mb-4">
-                <button type="button" onClick={() => setShowLog(true)} className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs ${retrying || failed ? 'border-amber-400 text-amber-300' : 'border-primary/50 text-primary'}`}>
-                    <IconTimelineEvent size={15} className={isActive && !paused ? 'motion-safe:animate-pulse' : ''} />
-                    Inference log{retrying ? ' · Retry scheduled' : ''}
-                </button>
+                <InferenceLog jobs={[job]} />
                 {canPause && <ControlButton label="Pause" icon={<IconPlayerPause size={14} />} disabled={isBusy} onClick={() => onControl('pause')} />}
                 {paused && <ControlButton label="Resume" icon={<IconPlayerPlay size={14} />} disabled={isBusy} onClick={() => onControl('resume')} />}
                 {isActive && (
@@ -191,19 +183,6 @@ export function UploadProgressPanel({ job, isBusy, onControl, onDelete, onDismis
                 ))}
             </div>
 
-            {showLog && (
-                <Modal title={`Inference log · ${job.title}`} onClose={() => setShowLog(false)}>
-                    <ol className="max-h-[60vh] overflow-y-auto space-y-3 pr-1">
-                        {timeline.map((event) => (
-                            <li key={JSON.stringify(event)} className="text-xs">
-                                <time className="font-mono text-muted-foreground">{new Date(event.at).toLocaleTimeString()}</time>
-                                <span className="ml-2 text-muted-foreground">{event.kind}</span>
-                                <p className="whitespace-pre-wrap break-words">{event.message}</p>
-                            </li>
-                        ))}
-                    </ol>
-                </Modal>
-            )}
         </section>
     );
 }
