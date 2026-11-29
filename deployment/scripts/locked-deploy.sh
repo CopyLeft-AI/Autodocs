@@ -5,6 +5,11 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
 source "$(dirname -- "${BASH_SOURCE[0]}")/prod-lock.sh"
 load_config
 
+if [[ "$AUTODOCS_TARGET" == "PROD" &&
+      "${AUTODOCS_PROD_APPROVED:-}" != "YES" ]]; then
+    die "PROD-Deployment erfordert AUTODOCS_PROD_APPROVED=YES."
+fi
+
 require_command ssh
 require_command make
 

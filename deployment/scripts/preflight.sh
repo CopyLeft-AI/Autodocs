@@ -11,9 +11,12 @@ done
 [[ "$(git -C "$REPO_ROOT" rev-parse HEAD)" == "$AUTODOCS_RELEASE" ]] ||
     die "Release-Commit stimmt nicht mit HEAD ueberein."
 
-[[ "$PROD_SSH" == "demo@172.16.0.9" &&
-   "$(git -C "$REPO_ROOT" branch --show-current)" == "release/dev-pr13" ]] ||
-    die "DEV-Deployment nur von release/dev-pr13 nach 172.16.0.9 erlaubt."
+# Ziel, IP und Branch wurden in load_config privat validiert.
+[[ "$(git -C "$REPO_ROOT" branch --show-current)" == "$AUTODOCS_ALLOWED_BRANCH" ]] ||
+    die "Git-Branch nicht freigegeben."
+
+[[ "$PROD_SSH" == "demo@$AUTODOCS_IP" ]] ||
+    die "SSH-Ziel weicht von der gewaehlten IP ab."
 
 [[ -z "$(git -C "$REPO_ROOT" status --porcelain --untracked-files=all)" ]] ||
     die "Git-Arbeitsverzeichnis ist nicht sauber."
