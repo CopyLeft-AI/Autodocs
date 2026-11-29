@@ -5,6 +5,7 @@ import { IconArrowLeft, IconFocus2, IconLoader2, IconShare, IconSparkles, IconTr
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { InferenceLog } from '@/app/components/InferenceLog';
 import { AnalysisDialog } from '@/app/components/AnalysisDialog';
 import { MdiIcon } from '@/app/components/MdiIcon';
 import { Modal } from '@/app/components/Modal';
@@ -95,7 +96,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
     [recording, range?.startMs, range?.endMs],
   );
 
-  const jobs = useAnalysisJobs({ onJobSaved: () => void editor.reload() });
+  const jobs = useAnalysisJobs({ sessionId: session.id, onJobSaved: () => { void editor.reload().catch(() => undefined); } });
   const ownJobs = jobs.jobs.filter((job) => job.sessionId === session.id);
 
   // Continue where this browser stopped last time, once the length is known.
@@ -234,6 +235,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
           ? <span className="rounded border border-border px-2 py-1 text-xs text-muted-foreground">View only</span>
           : <span role="status" className={`text-xs ${editor.saveState === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}>{editor.saveState === 'saving' ? 'Saving…' : editor.saveState === 'failed' ? 'Last change not saved' : editor.saveState === 'unsaved' ? 'Not saved yet' : 'All changes saved'}</span>}
         {!readOnly && session.recordingSource !== 'missing' && <button type="button" onClick={() => setDialog('analysis')} className={headerButton}><IconSparkles size={16} /> Run a model</button>}
+        <InferenceLog jobs={ownJobs} />
         {session.access.isOwner && <button type="button" onClick={() => setDialog('share')} className={headerButton}><IconShare size={16} /> Share</button>}
         {session.recordingSource !== 'missing' && (
           <>

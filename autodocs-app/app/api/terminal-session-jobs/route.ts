@@ -12,12 +12,17 @@ export async function GET(request: NextRequest) {
   const user = await getRequestUser(request);
   if (!user) return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
   if (!isLocalCpuJobsEnabled()) return NextResponse.json({ enabled: false, jobs: [] });
+  const sessionId = request.nextUrl.searchParams.get('sessionId');
+  if (sessionId !== null && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(sessionId)) {
+    return NextResponse.json({ message: 'Invalid session ID.' }, { status: 400 });
+  }
   const result = await db.query<{ id: string; target_session_id: string | null }>(`SELECT id, target_session_id FROM terminal_session_jobs WHERE user_id = $1
+  AND ($3::uuid IS NULL OR target_session_id = $3::uuid)
   AND (
     status IN ('queued', 'running', 'paused', 'failed', 'cancelled')
     OR (status = 'completed' AND terminal_session_id IS NULL)
   )
-ORDER BY created_at DESC LIMIT $2`, [user.id, MAX_LISTED_JOBS]);
+ORDER BY created_at DESC LIMIT $2`, [user.id, MAX_LISTED_JOBS, sessionId]);
   try {
     const settled = await Promise.all(result.rows.map(async (row) => {
       try {
