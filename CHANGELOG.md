@@ -6,6 +6,8 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Live AI annotation previews in the session editor and an inference log with request progress, retries, and provider errors.
+- Configurable per-request retries for each inference stage, with exponential backoff before restarting a failed analysis.
 - Annotation editor, a page per session (`/sessions/<id>`) written from scratch to replace the separate annotator: terminal replay with speed control and pause skipping, A/B markers, several named timelines on a zoomable time axis (pan, select and zoom modes, drag to move or resize), outline list, history, keyboard shortcuts (A, B, C, Space, End, Delete, Ctrl+Left/Right, Up/Down, S, F, Escape, +/-), automatic saving with a conflict choice when two people edit the same text, and "continue where you left off".
 - Every annotation records whether a person (which one), a model (which one, with its backend and the boundary model) or an imported file made it, and who last edited it; each kind has its own look. A history lists every change.
 - "Show only the selected event": the replay mutes (or hides) everything the selected range did not write.

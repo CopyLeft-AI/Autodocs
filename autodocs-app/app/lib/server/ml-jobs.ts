@@ -51,6 +51,8 @@ export interface MlJobStatus {
   resources: MlJobResources | null;
   stages: MlJobStage[];
   timeline: MlJobTimelineEvent[];
+  inferenceErrors?: MlJobTimelineEvent[];
+  partialAnnotations?: string[];
   error: string | null;
   result: { content: string[]; models?: AnalysisModels } | null;
 }
@@ -130,7 +132,7 @@ export interface MlConfigStep {
   stored: Record<string, string | number | undefined>;
   effective: {
     backend: string; model: string; baseUrl: string; timeoutSeconds: number; maxTokens: number;
-    numThread: number; maxAttempts: number; reasoningEffort: string; summaryWordLimit: number;
+    numThread: number; maxAttempts: number; requestRetries: number; reasoningEffort: string; summaryWordLimit: number;
   };
   apiKeySet: boolean;
   apiKeyInFile: boolean;

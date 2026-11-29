@@ -21,6 +21,7 @@ import { AnnotationForm } from './AnnotationForm';
 import { AnnotationList } from './AnnotationList';
 import { EventContent } from './EventContent';
 import { HistoryList } from './HistoryList';
+import { LiveAnnotations } from './LiveAnnotations';
 import { ProvenanceLegend } from './ProvenanceBadge';
 import { ShareDialog } from './ShareDialog';
 import { TerminalView } from './TerminalView';
@@ -261,6 +262,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
       {ownJobs.length > 0 && (
         // Progress scrolls in its own box, so that the editor stays usable while a model runs.
         <div className="max-h-[20vh] shrink-0 space-y-2 overflow-y-auto">
+          {ownJobs.map((job) => <LiveAnnotations key={job.id} job={job} onSeek={seek} />)}
           {ownJobs.map((job) => (
             <UploadProgressPanel key={job.id} job={job} isBusy={jobs.busyJobIds.has(job.id)} onControl={(action) => void jobs.controlJob(job.id, action)} onDelete={() => void jobs.deleteJob(job.id)} onDismiss={() => jobs.dismissJob(job.id)} />
           ))}
