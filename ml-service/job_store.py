@@ -83,7 +83,7 @@ class JobStore:
                 return False
             # Current stage list and zero progress: a job queued before an upgrade may carry
             # stages the runner no longer completes (and a retried job starts over anyway).
-            state.update(status="running", startedAt=self._now(), nextRetryAt=None, pausedAt=None, pausedSeconds=0.0, percent=0, stages=self._stages())
+            state.update(status="running", startedAt=self._now(), nextRetryAt=None, pausedAt=None, pausedSeconds=0.0, percent=0, stages=self._stages(), partialAnnotations=[])
             self._append_event(state, "started", "Inference worker started.")
             self._touch(state)
             self._write_json(self._state_path(job_id), state)
@@ -190,7 +190,7 @@ class JobStore:
             self._write_json(self._state_path(job_id), state)
 
     async def completed(self, job_id: str, result: dict[str, Any]) -> None:
-        await self._mutate(job_id, status="completed", percent=100, result=result, message="Session analysis completed and is ready to save.", kind="completed", unless_cancelled=True)
+        await self._mutate(job_id, status="completed", percent=100, result=result, partialAnnotations=[], message="Session analysis completed and is ready to save.", kind="completed", unless_cancelled=True)
 
     async def failed(self, job_id: str, message: str) -> None:
         await self._mutate(job_id, status="failed", error=message, message=message, kind="failed", unless_cancelled=True)
@@ -228,11 +228,12 @@ class JobStore:
                 error=None,
                 retryCount=attempt,
                 nextRetryAt=next_retry_at,
+                partialAnnotations=[],
             )
             self._append_event(
                 state,
                 "retry",
-                f"Temporary network failure; retry {attempt} scheduled.",
+                f"Request retries exhausted. Recording restart {attempt} scheduled in {delay_seconds:g} seconds.",
             )
             self._touch(state)
             self._write_json(self._state_path(job_id), state)
@@ -299,6 +300,18 @@ class JobStore:
                     self._write_json(path, state)
             return queued
 
+    async def add_annotation(self, job_id: str, line: str) -> None:
+        async with self._lock:
+            state = self._load(job_id)
+            if state["status"] not in ("running", "paused"):
+                return
+            state.setdefault("partialAnnotations", []).append(line)
+            self._touch(state)
+            self._write_json(self._state_path(job_id), state)
+
+    async def record_inference(self, job_id: str, kind: str, message: str) -> None:
+        await self._mutate(job_id, kind=kind, message=message, unless_cancelled=True)
+
     async def _mutate(self, job_id: str, **changes: Any) -> None:
         async with self._lock:
             state = self._load(job_id)
@@ -308,6 +321,10 @@ class JobStore:
                 return
             state.update(changes)
             if message:
+                if kind in ("inference-retry", "inference-error"):
+                    state.setdefault("inferenceErrors", []).append(
+                        {"at": self._now(), "kind": kind, "message": message}
+                    )
                 self._append_event(state, kind, message)
             self._touch(state)
             self._write_json(self._state_path(job_id), state)
