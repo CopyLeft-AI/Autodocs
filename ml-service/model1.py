@@ -17,6 +17,7 @@ from lxml import etree
 import httpx
 
 from cloudtemple import chat_completion
+from inference_retry import IncompleteInferenceResponse, run_inference, subject
 from config import StepConfig, load_config
 from context_window import estimate_tokens, history_budget, newest_that_fit
 
@@ -288,9 +289,12 @@ def parse_depth_summary_pairs(text: str) -> List[Tuple[int, str]]:
 
 
 async def generate(client: httpx.AsyncClient, instruction: str, step: Optional[StepConfig] = None, *, defer_long_retries: bool = False) -> str:
-    """Send one annotation prompt to the configured summary model; return its text."""
     step = step or load_config().steps["annotate"]
+    return await run_inference(step, lambda: _generate_once(client, instruction, step, defer_long_retries=defer_long_retries))
 
+
+async def _generate_once(client: httpx.AsyncClient, instruction: str, step: StepConfig, *, defer_long_retries: bool) -> str:
+    """Send one annotation prompt to the configured summary model; return its text."""
     if step.is_chat:
         return await chat_completion(
             client,
@@ -300,7 +304,7 @@ async def generate(client: httpx.AsyncClient, instruction: str, step: Optional[S
             timeout_seconds=step.timeout_seconds,
             base_url=step.base_url,
             api_key=step.api_key,
-            max_attempts=step.max_attempts,
+            max_attempts=1,
             defer_long_retries=defer_long_retries,
         )
 
@@ -310,6 +314,7 @@ async def generate(client: httpx.AsyncClient, instruction: str, step: Optional[S
 
         chunks: list[str] = []
         truncated = False
+        finished = False
 
         async with client.stream(
             "POST",
@@ -336,10 +341,15 @@ async def generate(client: httpx.AsyncClient, instruction: str, step: Optional[S
                 if not line.startswith("data:"):
                     continue
                 data = line[5:].strip()
-                if not data or data == "[DONE]":
+                if data == "[DONE]":
+                    finished = True
+                    break
+                if not data:
                     continue
                 packet = json.loads(data)
                 for choice in packet.get("choices", []):
+                    if choice.get("finish_reason") is not None:
+                        finished = True
                     if choice.get("finish_reason") == "length":
                         truncated = True
                     content = choice.get("delta", {}).get("content")
@@ -350,6 +360,8 @@ async def generate(client: httpx.AsyncClient, instruction: str, step: Optional[S
             raise RuntimeError(
                 "llama.cpp reached max_tokens before completing the response."
             )
+        if not finished:
+            raise IncompleteInferenceResponse("llama.cpp closed the annotation stream without a completion marker.")
         return "".join(chunks)
 
     if step.backend != "ollama":
@@ -414,7 +426,11 @@ async def annotate_one(
         pkg = make_flush_package(events, upto, neighbor_budget_tokens=attempt_budget)
         instr = build_instruction(pkg, step.summary_word_limit)
         try:
-            text = await generate(client, instr, step, **retry_options)
+            token = subject.set(f"event {upto + 1} · context budget {attempt_budget} tokens")
+            try:
+                text = await generate(client, instr, step, **retry_options)
+            finally:
+                subject.reset(token)
             if parse_depth_summary_pairs(text):
                 success = True
                 break

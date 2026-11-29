@@ -1,10 +1,11 @@
 "use client";
 
 import {
-    IconAlertTriangle, IconBan, IconCheck, IconCircleDashed, IconActivity, IconClock, IconListDetails,
-    IconPlayerPause, IconPlayerPlay, IconPlayerStop, IconTimelineEvent, IconTrash, IconX,
+    IconAlertTriangle, IconBan, IconCheck, IconCircleDashed, IconActivity, IconClock,
+    IconPlayerPause, IconPlayerPlay, IconPlayerStop, IconTrash, IconX,
 } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
+import { InferenceLog } from './InferenceLog';
 import { describeResources, formatEta, formatSeconds } from '@/app/lib/job-format';
 import type { MlJobControlAction, MlJobStatus } from '@/app/lib/server/ml-jobs';
 
@@ -120,6 +121,7 @@ export function UploadProgressPanel({ job, isBusy, onControl, onDelete, onDismis
             </div>
 
             <div className="flex flex-wrap items-center gap-2 mb-4">
+                <InferenceLog jobs={[job]} />
                 {canPause && <ControlButton label="Pause" icon={<IconPlayerPause size={14} />} disabled={isBusy} onClick={() => onControl('pause')} />}
                 {paused && <ControlButton label="Resume" icon={<IconPlayerPlay size={14} />} disabled={isBusy} onClick={() => onControl('resume')} />}
                 {isActive && (
@@ -181,21 +183,6 @@ export function UploadProgressPanel({ job, isBusy, onControl, onDelete, onDismis
                 ))}
             </div>
 
-            <div className="border-t border-border/70 pt-3">
-                <div className="flex items-center gap-2 text-xs text-muted-foreground mb-2">
-                    <IconTimelineEvent size={15} />
-                    <span>Detailed progress log</span>
-                    <span className="ml-auto"><IconListDetails size={15} /></span>
-                </div>
-                <ol className="max-h-56 overflow-y-auto space-y-2 pr-1">
-                    {[...job.timeline].reverse().map((event, index) => (
-                        <li key={`${event.at}-${index}`} className="flex gap-2 text-[11px]">
-                            <time className="font-mono text-muted-foreground whitespace-nowrap">{new Date(event.at).toLocaleTimeString()}</time>
-                            <span className="text-foreground/90">{event.message}</span>
-                        </li>
-                    ))}
-                </ol>
-            </div>
         </section>
     );
 }
