@@ -34,7 +34,8 @@ load_config() {
     : "${PROD_WEB_URL:?PROD_WEB_URL fehlt in der Konfiguration}"
 
     # Sicherheitsgrenze fuer diese DEV-Testversion.
-    [[ "$PROD_SSH" == "demo@172.16.0.9" ]] ||
+    [[ "$PROD_SSH" == "demo@172.16.0.9" &&
+       "$(git -C "$REPO_ROOT" branch --show-current)" == "release/dev-pr13" ]] ||
         die "ABBRUCH: Dieses Make-Deployment darf ausschliesslich DEV (172.16.0.9) ansprechen."
 
     PROD_RELEASE_DIR="${PROD_RELEASE_DIR:-/home/autodocs-releases}"
