@@ -17,6 +17,7 @@ export AUTODOCS_STATE_DIR := $(STATE)
 .PHONY: help deploy build-only verify guard
 .PHONY: doctor status verify-backups smoke-test
 .PHONY: disk-report
+.PHONY: prepare-host-plan
 
 guard:
 	@test "$${AUTODOCS_DEPLOY_LOCK_HELD:-}" = 1 || { echo "Abbruch: Nur make deploy ist erlaubt." >&2; exit 1; }
@@ -30,6 +31,7 @@ help:
 	@echo "make verify-backups TARGET=DEV IP=<IP> - Backups prüfen"
 	@echo "make smoke-test TARGET=DEV IP=<IP> - API und DB prüfen"
 	@echo "make disk-report TARGET=DEV IP=<IP> - Speicher untersuchen"
+	@echo "make prepare-host-plan TARGET=DEV IP=<IP> - APT-Voraussetzungen simulieren"
 
 	@echo "State: $(STATE)"
 
@@ -105,3 +107,7 @@ smoke-test:
 # Lesende Speicherdiagnose ohne Loeschen oder Paketveraenderungen.
 disk-report:
 	@"$(SCRIPTS)/disk-report.sh"
+
+# Ausschließlich lesende APT- und Laufzeitprüfung.
+prepare-host-plan:
+	@"$(SCRIPTS)/prepare-host-plan.sh"
