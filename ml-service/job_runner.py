@@ -17,7 +17,9 @@ import parser0
 from concurrency import RequestLimiter, effective_concurrency
 from config import load_config
 from event_stream import EventSplitter
+from inference_retry import IncompleteInferenceResponse, can_retry, checkpoint, error_detail, observer
 from job_control import JobControl
+from job_options import apply_options, models_used
 from job_store import JobStore
 from resources import is_local_inference
 
@@ -159,10 +161,10 @@ class JobRunner:
         except asyncio.CancelledError:
             if not task.cancelled() or asyncio.current_task().cancelling():
                 raise  # The worker itself is shutting down, not a job cancel.
-        except (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError, httpx.HTTPStatusError) as error:
-            if isinstance(error, httpx.HTTPStatusError) and error.response.status_code not in (429, 500, 502, 503, 504):
+        except (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError, httpx.HTTPStatusError, IncompleteInferenceResponse) as error:
+            if not can_retry(error):
                 try:
-                    await self.store.failed(job_id, f"{type(error).__name__}: {error}")
+                    await self.store.failed(job_id, error_detail(error))
                 except KeyError:
                     logger.info("Job %s was deleted before its failure could be saved", job_id)
                 return
@@ -196,12 +198,12 @@ class JobRunner:
                 await self.store.failed(
                     job_id,
                     "Model connection unavailable after "
-                    f"{self.max_network_retries} scheduled retries.",
+                    f"{self.max_network_retries} scheduled retries.\n{error_detail(error)}",
                 )
         except Exception as error:
             logger.exception("job %s failed", job_id)
             try:
-                await self.store.failed(job_id, f"{type(error).__name__}: {error}")
+                await self.store.failed(job_id, error_detail(error))
             except KeyError:
                 logger.info("Job %s was deleted before its failure could be saved", job_id)
         finally:
@@ -224,7 +226,7 @@ class JobRunner:
         # Settings are read once per job, so editing the configuration never
         # changes a job that is already running.
         config = load_config()
-        boundary_step, annotate_step = config.steps["boundaries"], config.steps["annotate"]
+        boundary_step, annotate_step = apply_options(config, state.get("options"))
         parallel = model0.boundary_concurrency(state.get("requestedConcurrency"), boundary_step, config)
         await self.store.set_parallel_requests(job_id, parallel)
         mode = f" ({parallel} requests in parallel)" if parallel > 1 else ""
@@ -234,7 +236,7 @@ class JobRunner:
         # Boundaries are found in chunk order. As soon as one closes an event,
         # that event goes to the annotator while later chunks are still checked.
         events: list[model1.Event] = []
-        predictions: dict[int, dict] = {}
+        predictions: list[str] = []
         ready: asyncio.Queue[model1.Event | None] = asyncio.Queue()
         progress = {"chunks_done": 0, "boundaries": 0}
         # Local inference: one request at a time across both models (they share the machine).
@@ -290,25 +292,32 @@ class JobRunner:
                 async with limiter.slot(RequestLimiter.SUMMARY_PRIORITY) if limiter is not None else contextlib.nullcontext():
                     result = await model1.annotate_one(events, event.idx, client, annotate_step, defer_long_retries=True)
                 if result is not None:
-                    predictions[event.idx] = result
+                    line = json.dumps({
+                        "idx": event.idx, "depth": result["depth"],
+                        "summary": result["summary"], "xml": event.xml,
+                    })
+                    predictions.append(line)
+                    await self.store.add_annotation(job_id, line)
                 await report_annotations()
                 await control.checkpoint()
 
         async with httpx.AsyncClient() as client:
-            await run_together(find_boundaries(client), annotate_events_as_ready(client))
+            async def report_inference(kind: str, detail: str) -> None:
+                await self.store.record_inference(job_id, kind, detail)
+
+            observer_token = observer.set(report_inference)
+            checkpoint_token = checkpoint.set(control.checkpoint)
+            try:
+                await run_together(find_boundaries(client), annotate_events_as_ready(client))
+            finally:
+                checkpoint.reset(checkpoint_token)
+                observer.reset(observer_token)
 
         await self.store.complete_stage(job_id, "annotate", f"Generated {len(predictions)} event summaries.")
         await self.store.stage(job_id, "finalize", 1, "Formatting results for the AutoDocs application.")
         result = {
-            "content": [
-                json.dumps({
-                    "idx": index,
-                    "depth": value["depth"],
-                    "summary": value["summary"],
-                    "xml": events[index].xml,
-                })
-                for index, value in sorted(predictions.items())
-            ]
+            "models": models_used(boundary_step, annotate_step),
+            "content": predictions,
         }
         await self.store.progress(job_id, "finalize", 1, 1, "Analysis results formatted successfully.")
         await self.store.complete_stage(job_id, "finalize", "Analysis results are ready to save.")

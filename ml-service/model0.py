@@ -15,6 +15,8 @@ from typing import AsyncIterator, Awaitable, Callable, List, Optional, Tuple
 import httpx
 
 from cloudtemple import chat_completion
+from inference_retry import run_inference, subject
+from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from concurrency import RequestLimiter, effective_concurrency
 from config import StepConfig, load_config
 from context_window import (
@@ -161,9 +163,15 @@ def build_prompt(all_chunks: List[Chunk], i: int, decisions: Optional[List[bool]
     if len(target_text) > 2000:
         target_text = target_text[:1000] + "\n... [TARGET MIDDLE TRUNCATED] ...\n" + target_text[-1000:]
 
+    system_prompt = (
+        COMMON_PREFIX + "\n\n" + SYSTEM_PROMPT
+        if shared_terminal_prefix_enabled()
+        else SYSTEM_PROMPT
+    )
+
     input_data = f"### CONTEXT (Previous Events):\n{context_text}\n\n"
     if decisions:
-        fixed = f"{SYSTEM_PROMPT}\n\n{input_data}### TARGET LINE (Extract and Classify THIS Timestamp):\n{target_text}"
+        fixed = f"{system_prompt}\n\n{input_data}### TARGET LINE (Extract and Classify THIS Timestamp):\n{target_text}"
         earlier = [format_decision(all_chunks[n], verdict) for n, verdict in enumerate(decisions[:i])]
         window = newest_that_fit(earlier, history_budget(estimate_tokens(fixed), BOUNDARY_ANSWER_TOKENS))
         if window:
@@ -173,7 +181,7 @@ def build_prompt(all_chunks: List[Chunk], i: int, decisions: Optional[List[bool]
                 + "\n".join(window) + "\n\n"
             )
     input_data += f"### TARGET LINE (Extract and Classify THIS Timestamp):\n{target_text}"
-    combined_user_text = f"{SYSTEM_PROMPT}\n\n{input_data}"
+    combined_user_text = f"{system_prompt}\n\n{input_data}"
 
     return f"<|im_start|>user<|im_sep|>{combined_user_text}<|im_end|><|im_start|>assistant<|im_sep|>"
 
@@ -183,6 +191,11 @@ def is_new_event(model_result: str) -> bool:
 
 
 async def classify_chunk(client: httpx.AsyncClient, prompt: str, step: Optional[StepConfig] = None, *, defer_long_retries: bool = False) -> str:
+    step = step or load_config().steps["boundaries"]
+    return await run_inference(step, lambda: _classify_chunk_once(client, prompt, step, defer_long_retries=defer_long_retries))
+
+
+async def _classify_chunk_once(client: httpx.AsyncClient, prompt: str, step: StepConfig, *, defer_long_retries: bool) -> str:
     """Ask the configured boundary model whether the target chunk starts an event.
 
     `step` is the boundary step configuration (default: the current config).
@@ -191,8 +204,6 @@ async def classify_chunk(client: httpx.AsyncClient, prompt: str, step: Optional[
     bypassing their own chat templating. Chat backends (openai, cloudtemple)
     receive the prompt as a user message.
     """
-    step = step or load_config().steps["boundaries"]
-
     if step.is_chat:
         prefix = "<|im_start|>user<|im_sep|>"
         suffix = "<|im_end|><|im_start|>assistant<|im_sep|>"
@@ -209,7 +220,7 @@ async def classify_chunk(client: httpx.AsyncClient, prompt: str, step: Optional[
             timeout_seconds=step.timeout_seconds,
             base_url=step.base_url,
             api_key=step.api_key,
-            max_attempts=step.max_attempts,
+            max_attempts=1,
             defer_long_retries=defer_long_retries,
         )
         return result.lower()
@@ -377,6 +388,14 @@ async def stream_boundary_decisions(
     # Passed only when set, so the plain call stays the one callers and tests know.
     retry_options = {"defer_long_retries": True} if defer_long_retries else {}
     limiter = limiter or RequestLimiter(concurrency)
+
+    async def classify(index: int, prompt: str) -> bool:
+        token = subject.set(f"chunk {index + 1}/{len(chunks)}")
+        try:
+            return is_new_event(await classify_chunk(client, prompt, step, **retry_options))
+        finally:
+            subject.reset(token)
+
     if history_enabled(step):
         # Each verdict is built from the previous ones, so this cannot be parallel.
         decisions: List[bool] = []
@@ -386,7 +405,7 @@ async def stream_boundary_decisions(
                 async with limiter.slot(RequestLimiter.BOUNDARY_PRIORITY):
                     if before_request:
                         await before_request()
-                    verdict = is_new_event(await classify_chunk(client, build_prompt(chunks, i, decisions), step, **retry_options))
+                    verdict = await classify(i, build_prompt(chunks, i, decisions))
             decisions.append(verdict)
             yield i, chunk, verdict
         return
@@ -401,7 +420,7 @@ async def stream_boundary_decisions(
             async with limiter.slot(RequestLimiter.BOUNDARY_PRIORITY):  # Earlier chunks first.
                 if before_request:
                     await before_request()
-                return is_new_event(await classify_chunk(client, build_prompt(chunks, i), step, **retry_options))
+                return await classify(i, build_prompt(chunks, i))
         except Exception as error:
             if not first_error:
                 first_error.append(error)
