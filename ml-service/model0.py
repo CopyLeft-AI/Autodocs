@@ -16,6 +16,7 @@ import httpx
 
 from cloudtemple import chat_completion
 from inference_retry import run_inference, subject
+from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from concurrency import RequestLimiter, effective_concurrency
 from config import StepConfig, load_config
 from context_window import (
@@ -162,9 +163,15 @@ def build_prompt(all_chunks: List[Chunk], i: int, decisions: Optional[List[bool]
     if len(target_text) > 2000:
         target_text = target_text[:1000] + "\n... [TARGET MIDDLE TRUNCATED] ...\n" + target_text[-1000:]
 
+    system_prompt = (
+        COMMON_PREFIX + "\n\n" + SYSTEM_PROMPT
+        if shared_terminal_prefix_enabled()
+        else SYSTEM_PROMPT
+    )
+
     input_data = f"### CONTEXT (Previous Events):\n{context_text}\n\n"
     if decisions:
-        fixed = f"{SYSTEM_PROMPT}\n\n{input_data}### TARGET LINE (Extract and Classify THIS Timestamp):\n{target_text}"
+        fixed = f"{system_prompt}\n\n{input_data}### TARGET LINE (Extract and Classify THIS Timestamp):\n{target_text}"
         earlier = [format_decision(all_chunks[n], verdict) for n, verdict in enumerate(decisions[:i])]
         window = newest_that_fit(earlier, history_budget(estimate_tokens(fixed), BOUNDARY_ANSWER_TOKENS))
         if window:
@@ -174,7 +181,7 @@ def build_prompt(all_chunks: List[Chunk], i: int, decisions: Optional[List[bool]
                 + "\n".join(window) + "\n\n"
             )
     input_data += f"### TARGET LINE (Extract and Classify THIS Timestamp):\n{target_text}"
-    combined_user_text = f"{SYSTEM_PROMPT}\n\n{input_data}"
+    combined_user_text = f"{system_prompt}\n\n{input_data}"
 
     return f"<|im_start|>user<|im_sep|>{combined_user_text}<|im_end|><|im_start|>assistant<|im_sep|>"
 

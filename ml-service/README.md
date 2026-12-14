@@ -193,3 +193,33 @@ Sample recordings: `last-Iteration/data/model_0/raw/*.cast`. Point a step at it 
 `openai` with base URL `http://127.0.0.1:8600/v1` (it records the model name and
 Bearer key it receives in `/stats`), `llamacpp` with `http://127.0.0.1:8600`, or
 `ollama` with the same URL. Run the tests with `pytest ml-service/tests`.
+
+## Experimental shared terminal prompt prefix
+
+Model 0 (event-boundary classification) and Model 1 (hierarchical
+annotation) can optionally prepend the same terminal-log interpretation
+instructions to their task-specific prompts.
+
+Set `AUTODOCS_SHARED_TERMINAL_PREFIX=1` in the ML service process
+environment to enable this experimental behavior. The default is `0`,
+which preserves both original prompts. Values other than `0` or `1`
+are rejected.
+
+The common text is defined in `terminal_prompt_prefix.py`.
+Model-specific task instructions, few-shot examples, response formats,
+and inference endpoints remain separate.
+
+**KV-cache limitations:** The identical text does not establish an
+identical tokenized prefix. Model 0 sends its manually formatted
+training-style prompt to llama.cpp `/completions`, whereas Model 1
+uses `/chat/completions` with the server's chat template.
+The provided llama.cpp startup script also launches two distinct GGUF
+models in separate server processes, which cannot share KV-cache
+entries. The shared prefix therefore does not by itself provide
+cross-model cache reuse or a demonstrated speedup.
+
+Adding instructions to the fine-tuned Model 0 prompt may change its
+classification accuracy. Before enabling the option in production,
+compare boundary accuracy, annotation quality, prompt-token usage,
+and latency against the original prompts with representative data.
+Keep the feature disabled until that evaluation is successful.
