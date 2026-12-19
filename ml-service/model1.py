@@ -17,6 +17,9 @@ from lxml import etree
 import httpx
 
 from cloudtemple import chat_completion
+from llamacpp_chat import chat_completion as llama_chat_completion
+from inference_retry import IncompleteInferenceResponse, run_inference, subject
+from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from config import StepConfig, load_config
 from context_window import estimate_tokens, history_budget, newest_that_fit
 
@@ -224,7 +227,13 @@ def build_instruction(pkg: dict, summary_word_limit: int = 50) -> str:
         if neighbor_lines else ""
     )
 
-    return f"""<task>
+    common_start = (
+        COMMON_PREFIX + "\n\n"
+        if shared_terminal_prefix_enabled()
+        else ""
+    )
+
+    return f"""{common_start}<task>
 You are an expert terminal session annotator. Identify goals/subgoals and generate concise action summaries.
 </task>
 
@@ -288,9 +297,12 @@ def parse_depth_summary_pairs(text: str) -> List[Tuple[int, str]]:
 
 
 async def generate(client: httpx.AsyncClient, instruction: str, step: Optional[StepConfig] = None, *, defer_long_retries: bool = False) -> str:
-    """Send one annotation prompt to the configured summary model; return its text."""
     step = step or load_config().steps["annotate"]
+    return await run_inference(step, lambda: _generate_once(client, instruction, step, defer_long_retries=defer_long_retries))
 
+
+async def _generate_once(client: httpx.AsyncClient, instruction: str, step: StepConfig, *, defer_long_retries: bool) -> str:
+    """Send one annotation prompt to the configured summary model; return its text."""
     if step.is_chat:
         return await chat_completion(
             client,
@@ -300,57 +312,17 @@ async def generate(client: httpx.AsyncClient, instruction: str, step: Optional[S
             timeout_seconds=step.timeout_seconds,
             base_url=step.base_url,
             api_key=step.api_key,
-            max_attempts=step.max_attempts,
+            max_attempts=1,
             defer_long_retries=defer_long_retries,
         )
 
     if step.backend == "llamacpp":
-        if not step.base_url:
-            raise ValueError("The annotate step needs a base URL for llama.cpp")
-
-        chunks: list[str] = []
-        truncated = False
-
-        async with client.stream(
-            "POST",
-            f"{step.base_url}/chat/completions",
-            json={
-                "model": step.model,
-                "messages": [{"role": "user", "content": instruction}],
-                "stream": True,
-                "temperature": 0.0,
-                "max_tokens": step.max_tokens,
-                "repeat_penalty": 1.2,
-            },
-            timeout=httpx.Timeout(
-                connect=30.0,
-                read=step.timeout_seconds,
-                write=30.0,
-                pool=30.0,
-            ),
-        ) as resp:
-            if resp.is_error:
-                await resp.aread()  # So the caller can inspect the error body.
-            resp.raise_for_status()
-            async for line in resp.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if not data or data == "[DONE]":
-                    continue
-                packet = json.loads(data)
-                for choice in packet.get("choices", []):
-                    if choice.get("finish_reason") == "length":
-                        truncated = True
-                    content = choice.get("delta", {}).get("content")
-                    if isinstance(content, str):
-                        chunks.append(content)
-
-        if truncated:
-            raise RuntimeError(
-                "llama.cpp reached max_tokens before completing the response."
-            )
-        return "".join(chunks)
+        return await llama_chat_completion(
+            client,
+            instruction,
+            step,
+            stream=True,
+        )
 
     if step.backend != "ollama":
         raise ValueError(f"Unsupported backend: {step.backend}")
@@ -414,7 +386,11 @@ async def annotate_one(
         pkg = make_flush_package(events, upto, neighbor_budget_tokens=attempt_budget)
         instr = build_instruction(pkg, step.summary_word_limit)
         try:
-            text = await generate(client, instr, step, **retry_options)
+            token = subject.set(f"event {upto + 1} · context budget {attempt_budget} tokens")
+            try:
+                text = await generate(client, instr, step, **retry_options)
+            finally:
+                subject.reset(token)
             if parse_depth_summary_pairs(text):
                 success = True
                 break

@@ -179,9 +179,19 @@ def test_ollama_boundary_call_uses_step_settings():
 
 def test_llamacpp_boundary_call_uses_step_settings():
     import asyncio
-    client = Recorder({"choices": [{"text": "old"}]})
-    asyncio.run(model0.classify_chunk(client, "p", make_step(backend="llamacpp", base_url="http://l:2")))
-    assert client.url == "http://l:2/completions" and client.json["max_tokens"] == 7
+    client = Recorder({"choices": [{"finish_reason": "stop", "message": {"content": "old"}}]})
+    prompt = "<|im_start|>user<|im_sep|>p<|im_end|><|im_start|>assistant<|im_sep|>"
+    result = asyncio.run(model0.classify_chunk(
+        client, prompt,
+        make_step(backend="llamacpp", base_url="http://l:2"),
+    ))
+    assert result == "old"
+    assert client.url == "http://l:2/v1/chat/completions"
+    assert client.json["max_tokens"] == 7
+    assert client.json["stream"] is False
+    assert client.json["messages"] == [
+        {"role": "user", "content": "p"}
+    ]
 
 
 def test_openai_backend_sends_chat_request_with_step_key_and_url():
