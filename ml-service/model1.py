@@ -17,6 +17,7 @@ from lxml import etree
 import httpx
 
 from cloudtemple import chat_completion
+from llamacpp_chat import chat_completion as llama_chat_completion
 from inference_retry import IncompleteInferenceResponse, run_inference, subject
 from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from config import StepConfig, load_config
@@ -316,60 +317,12 @@ async def _generate_once(client: httpx.AsyncClient, instruction: str, step: Step
         )
 
     if step.backend == "llamacpp":
-        if not step.base_url:
-            raise ValueError("The annotate step needs a base URL for llama.cpp")
-
-        chunks: list[str] = []
-        truncated = False
-        finished = False
-
-        async with client.stream(
-            "POST",
-            f"{step.base_url}/chat/completions",
-            json={
-                "model": step.model,
-                "messages": [{"role": "user", "content": instruction}],
-                "stream": True,
-                "temperature": 0.0,
-                "max_tokens": step.max_tokens,
-                "repeat_penalty": 1.2,
-            },
-            timeout=httpx.Timeout(
-                connect=30.0,
-                read=step.timeout_seconds,
-                write=30.0,
-                pool=30.0,
-            ),
-        ) as resp:
-            if resp.is_error:
-                await resp.aread()  # So the caller can inspect the error body.
-            resp.raise_for_status()
-            async for line in resp.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if data == "[DONE]":
-                    finished = True
-                    break
-                if not data:
-                    continue
-                packet = json.loads(data)
-                for choice in packet.get("choices", []):
-                    if choice.get("finish_reason") is not None:
-                        finished = True
-                    if choice.get("finish_reason") == "length":
-                        truncated = True
-                    content = choice.get("delta", {}).get("content")
-                    if isinstance(content, str):
-                        chunks.append(content)
-
-        if truncated:
-            raise RuntimeError(
-                "llama.cpp reached max_tokens before completing the response."
-            )
-        if not finished:
-            raise IncompleteInferenceResponse("llama.cpp closed the annotation stream without a completion marker.")
-        return "".join(chunks)
+        return await llama_chat_completion(
+            client,
+            instruction,
+            step,
+            stream=True,
+        )
 
     if step.backend != "ollama":
         raise ValueError(f"Unsupported backend: {step.backend}")
