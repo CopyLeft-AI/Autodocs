@@ -73,6 +73,10 @@ async def chat_completion(
     }
 
     if not stream:
+        # Model 0 needs its short classification answer without
+        # consuming the output budget on reasoning tokens.
+        payload["reasoning_effort"] = "none"
+        payload["chat_template_kwargs"] = {"enable_thinking": False}
         # Preserve Model 0's greedy decoding settings.
         payload["top_k"] = 1
         payload["top_p"] = 1.0
