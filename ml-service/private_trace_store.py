@@ -403,6 +403,23 @@ class PrivateTraceStore:
             ),
         }
 
+    def delete(self, job_id: str) -> None:
+        """Erase every trace of one job, transferred or not."""
+        try:
+            directory = self.root / _uuid(job_id)
+        except ValueError:
+            return  # Traces are only ever stored under a UUID.
+        if not self.root.exists():
+            return
+        _private_directory(self.root)
+        if not directory.exists():
+            return
+        _private_directory(directory)
+        for path in directory.iterdir():
+            path.unlink()
+        directory.rmdir()
+        _fsync_directory(self.root)
+
     def has_pending(self, job_id: str) -> bool:
         """Check existence without exposing any trace contents."""
         job_id = _uuid(job_id)

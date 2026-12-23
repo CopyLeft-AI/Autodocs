@@ -101,7 +101,7 @@ export function AnalysisDialog({ sessionId, title, onAnnotateManually, onStarted
                 <span>
                   <span className="block font-medium">Allow thinking</span>
                   <span className="mt-1 block text-xs text-muted-foreground">
-                    Standard: aus. Geplant: Model 0 bis 2.000 Thinking-Tokens, Model 1 bis 5.000; Antwortlimits bleiben separat.
+                    Off by default. With llama.cpp, Model 0 may think for up to 2,000 tokens per request and Model 1 for up to 5,000, on top of their answer limits.
                   </span>
                 </span>
               </label>

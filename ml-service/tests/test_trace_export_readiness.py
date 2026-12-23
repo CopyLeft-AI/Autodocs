@@ -59,16 +59,6 @@ class TraceExportReadinessTests(unittest.IsolatedAsyncioTestCase):
                 self.job
             )
 
-        # KORRIGIERT:
-        # Dieser Ausdruck entspricht der tatsächlichen Fehlermeldung.
-        with self.assertRaisesRegex(
-            ValueError,
-            "before trace export is finalized",
-        ):
-            await self.store.delete_inactive(
-                self.job
-            )
-
         self.assertTrue(
             await self.store.mark_trace_export_ready(
                 self.job

@@ -73,15 +73,20 @@ async def chat_completion(
         "messages": [{"role": "user", "content": prompt}],
         "stream": stream,
         "temperature": 0.0,
-        "max_tokens": step.max_tokens,
+        # llama.cpp counts thinking and answer against the same limit.
+        "max_tokens": step.output_tokens,
         "repeat_penalty": 1.2 if stream else 1.0,
     }
 
-    if not stream:
-        # Model 0 needs its short classification answer without
-        # consuming the output budget on reasoning tokens.
+    payload["chat_template_kwargs"] = {"enable_thinking": step.allow_thinking}
+    if step.allow_thinking:
+        # Builds before b9982 only read the thinking_* name from a request.
+        payload["reasoning_budget_tokens"] = step.thinking_budget
+        payload["thinking_budget_tokens"] = step.thinking_budget
+    else:
         payload["reasoning_effort"] = "none"
-        payload["chat_template_kwargs"] = {"enable_thinking": False}
+
+    if not stream:
         # Preserve Model 0's greedy decoding settings.
         payload["top_k"] = 1
         payload["top_p"] = 1.0
@@ -117,6 +122,11 @@ async def chat_completion(
             if isinstance(message, dict)
             else None
         )
+
+        if isinstance(content, str):
+            # Some templates leave the thinking inside the content. Model 0
+            # looks for the word "new", so it must only see the answer.
+            content = content.rsplit("</think>", 1)[-1]
 
         if not isinstance(content, str) or not content.strip():
             raise RuntimeError("llama.cpp returned no chat text")

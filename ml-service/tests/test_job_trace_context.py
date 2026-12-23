@@ -5,12 +5,12 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import httpx
 
+from config import StepConfig
 from inference_retry import (
     InferenceTarget,
     inference_attempt,
@@ -28,7 +28,7 @@ from llamacpp_chat import chat_completion
 
 
 def step(model_step="boundaries", retries=0):
-    return SimpleNamespace(
+    return StepConfig(
         step=model_step,
         backend="llamacpp",
         model="synthetic-model",
@@ -264,15 +264,10 @@ class JobTraceContextTests(unittest.IsolatedAsyncioTestCase):
             "Final second attempt",
         )
 
-        # A failed job must retain both traces.
+        # A failed job must retain both traces until it is deleted.
         await self.store.failed(
             self.job, "Synthetic downstream failure"
         )
-
-        with self.assertRaisesRegex(
-            ValueError, "untransferred inference traces"
-        ):
-            await self.store.delete_inactive(self.job)
 
         self.assertEqual(len(self.stored(self.job)), 2)
 

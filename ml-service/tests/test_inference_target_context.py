@@ -5,6 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from config import StepConfig
 import model0
 import model1
 
@@ -18,7 +19,8 @@ from inference_retry import (
 
 
 def step(name="boundaries", retries=0):
-    return SimpleNamespace(
+    return StepConfig(
+        base_url="http://llama.invalid:18080",
         step=name,
         backend="llamacpp",
         model="synthetic-model",

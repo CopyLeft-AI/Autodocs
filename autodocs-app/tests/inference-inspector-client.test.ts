@@ -29,7 +29,7 @@ test('safe same-origin GET and exact prompt', async () => {
   let url = ''; let init: RequestInit = {};
   const fetchMock = (async (input: string, options: RequestInit) => {
     url = input; init = options; return reply();
-  }) as typeof fetch;
+  }) as unknown as typeof fetch;
   const result = await fetchAnnotationInferencePage(session, annotation, 0, undefined, fetchMock);
   assert.equal(url, `/api/terminal-sessions/${session}/annotations/${annotation}/inference?page=0`);
   assert.equal(init.credentials, 'same-origin');
@@ -41,7 +41,7 @@ test('safe same-origin GET and exact prompt', async () => {
 
 test('bad IDs and pages fail before HTTP', async () => {
   let calls = 0;
-  const mock = (async () => { calls++; return reply(); }) as typeof fetch;
+  const mock = (async () => { calls++; return reply(); }) as unknown as typeof fetch;
   for (const [id, page] of [['../other',0],[session,-1],[session,1000],[session,1.5]] as const) {
     await assert.rejects(fetchAnnotationInferencePage(id, annotation, page, undefined, mock), InspectorFetchError);
   }
@@ -51,7 +51,7 @@ test('bad IDs and pages fail before HTTP', async () => {
 test('401/403/404 are access failures with no private body', async () => {
   for (const status of [401,403,404]) {
     await assert.rejects(
-      fetchAnnotationInferencePage(session, annotation, 0, undefined, (async () => reply({},status)) as typeof fetch),
+      fetchAnnotationInferencePage(session, annotation, 0, undefined, (async () => reply({},status)) as unknown as typeof fetch),
       (e: unknown) => e instanceof InspectorFetchError && e.kind === 'access',
     );
   }
@@ -60,37 +60,37 @@ test('401/403/404 are access failures with no private body', async () => {
 test('HTTP 500 never reflects private response', async () => {
   await assert.rejects(
     fetchAnnotationInferencePage(session, annotation, 0, undefined,
-      (async () => new Response('PRIVATE SECRET', { status: 500 })) as typeof fetch),
+      (async () => new Response('PRIVATE SECRET', { status: 500 })) as unknown as typeof fetch),
     (e: unknown) => e instanceof InspectorFetchError && !e.message.includes('PRIVATE'),
   );
 });
 
 test('reject mismatched annotation and six attempts', async () => {
   const wrong = payload(); wrong.annotationId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
-  await assert.rejects(fetchAnnotationInferencePage(session, annotation, 0, undefined, (async () => reply(wrong)) as typeof fetch), InspectorFetchError);
+  await assert.rejects(fetchAnnotationInferencePage(session, annotation, 0, undefined, (async () => reply(wrong)) as unknown as typeof fetch), InspectorFetchError);
   const six = payload();
   six.model1.attempts = Array.from({ length: 6 }, () => payload().model1.attempts[0]);
-  await assert.rejects(fetchAnnotationInferencePage(session, annotation, 0, undefined, (async () => reply(six)) as typeof fetch), InspectorFetchError);
+  await assert.rejects(fetchAnnotationInferencePage(session, annotation, 0, undefined, (async () => reply(six)) as unknown as typeof fetch), InspectorFetchError);
 });
 
 test('reject non-JSON and invalid JSON', async () => {
   await assert.rejects(fetchAnnotationInferencePage(session, annotation, 0, undefined,
-    (async () => new Response('text', { headers: { 'Content-Type':'text/plain' } })) as typeof fetch), InspectorFetchError);
+    (async () => new Response('text', { headers: { 'Content-Type':'text/plain' } })) as unknown as typeof fetch), InspectorFetchError);
   await assert.rejects(fetchAnnotationInferencePage(session, annotation, 0, undefined,
-    (async () => new Response('{bad', { headers: { 'Content-Type':'application/json' } })) as typeof fetch), InspectorFetchError);
+    (async () => new Response('{bad', { headers: { 'Content-Type':'application/json' } })) as unknown as typeof fetch), InspectorFetchError);
 });
 
 test('reject incomplete attempt and wrong cursor', async () => {
   const bad = payload(); bad.model1.attempts[0].promptText = null as unknown as string;
-  await assert.rejects(fetchAnnotationInferencePage(session, annotation, 0, undefined, (async () => reply(bad)) as typeof fetch), InspectorFetchError);
+  await assert.rejects(fetchAnnotationInferencePage(session, annotation, 0, undefined, (async () => reply(bad)) as unknown as typeof fetch), InspectorFetchError);
   const cursor = payload(); cursor.model1.hasMore = true;
-  await assert.rejects(fetchAnnotationInferencePage(session, annotation, 0, undefined, (async () => reply(cursor)) as typeof fetch), InspectorFetchError);
+  await assert.rejects(fetchAnnotationInferencePage(session, annotation, 0, undefined, (async () => reply(cursor)) as unknown as typeof fetch), InspectorFetchError);
 });
 
 test('abort signal propagates cancellation', async () => {
   const controller = new AbortController(); controller.abort();
   await assert.rejects(fetchAnnotationInferencePage(session, annotation, 0, controller.signal,
-    (async () => { throw new DOMException('Aborted','AbortError'); }) as typeof fetch),
+    (async () => { throw new DOMException('Aborted','AbortError'); }) as unknown as typeof fetch),
     (e: unknown) => e instanceof DOMException && e.name === 'AbortError');
 });
 

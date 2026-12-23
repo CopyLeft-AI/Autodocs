@@ -2,17 +2,18 @@
 
 import json
 import unittest
-from types import SimpleNamespace
 
 import httpx
 
+from config import StepConfig
 from inference_retry import IncompleteInferenceResponse
 from inference_trace import ChatResponseCapture
 from llamacpp_chat import chat_completion
 
 
 def step():
-    return SimpleNamespace(
+    return StepConfig(
+        step="boundaries",
         backend="llamacpp",
         base_url="http://llama.invalid:18080",
         model="synthetic-test-model",
@@ -190,8 +191,11 @@ class LlamaCppCaptureIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(requests), 1)
         self.assertTrue(requests[0]["stream"])
         self.assertEqual(requests[0]["repeat_penalty"], 1.2)
-        self.assertNotIn("reasoning_effort", requests[0])
-        self.assertNotIn("chat_template_kwargs", requests[0])
+        self.assertEqual(requests[0]["reasoning_effort"], "none")
+        self.assertEqual(
+            requests[0]["chat_template_kwargs"],
+            {"enable_thinking": False},
+        )
 
         snapshot = capture.snapshot()
         self.assertEqual(

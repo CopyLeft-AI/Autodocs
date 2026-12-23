@@ -11,6 +11,9 @@ const cursor = 'beb98441-3493-5ddd-9ae7-4fb6cb835309';
 const token = 'T'.repeat(43);
 const base = 'http://127.0.0.1:8500';
 
+// Bun's fetch type also has preconnect(), which a test double does not need.
+const asFetch = (fake: (...args: Parameters<typeof fetch>) => Promise<Response>) => fake as unknown as typeof fetch;
+
 const empty = {
   records: [],
   has_more: false,
@@ -20,7 +23,7 @@ const empty = {
 function fakeJsonFetch(
   check?: (url: string, init?: RequestInit) => void,
 ): typeof fetch {
-  return async (url, init) => {
+  return asFetch(async (url, init) => {
     check?.(String(url), init);
 
     return new Response(JSON.stringify(empty), {
@@ -29,7 +32,7 @@ function fakeJsonFetch(
         'Content-Type': 'application/json',
       },
     });
-  };
+  });
 }
 
 test('authorized page never puts token into URL', async () => {
@@ -95,10 +98,10 @@ test('passes validated pagination cursor', async () => {
 test('missing or weak token fails before fetching', async () => {
   let called = false;
 
-  const never: typeof fetch = async () => {
+  const never = asFetch(async () => {
     called = true;
     throw new Error('Unexpected fetch');
-  };
+  });
 
   await assert.rejects(
     fetchPrivateMlTracePage(
@@ -120,10 +123,10 @@ test('missing or weak token fails before fetching', async () => {
 test('never sends token to remote or decorated URLs', async () => {
   let called = false;
 
-  const never: typeof fetch = async () => {
+  const never = asFetch(async () => {
     called = true;
     throw new Error('Unexpected fetch');
-  };
+  });
 
   for (const bad of [
     'http://172.16.0.7:8500',
@@ -147,10 +150,10 @@ test('never sends token to remote or decorated URLs', async () => {
 test('rejects invalid IDs and page sizes', async () => {
   let called = false;
 
-  const never: typeof fetch = async () => {
+  const never = asFetch(async () => {
     called = true;
     throw new Error('Unexpected fetch');
-  };
+  });
 
   await assert.rejects(
     fetchPrivateMlTracePage(
@@ -179,11 +182,11 @@ test('rejects invalid IDs and page sizes', async () => {
 });
 
 test('HTTP errors never leak private body', async () => {
-  const fake: typeof fetch = async () =>
+  const fake = asFetch(async () =>
     new Response(
       'SECRET: private terminal content',
       { status: 403 },
-    );
+    ));
 
   await assert.rejects(
     fetchPrivateMlTracePage(
@@ -199,19 +202,19 @@ test('HTTP errors never leak private body', async () => {
 });
 
 test('rejects non-JSON and malformed JSON', async () => {
-  const notJson: typeof fetch = async () =>
+  const notJson = asFetch(async () =>
     new Response('not json', {
       headers: {
         'content-type': 'text/html',
       },
-    });
+    }));
 
-  const malformed: typeof fetch = async () =>
+  const malformed = asFetch(async () =>
     new Response('not json', {
       headers: {
         'content-type': 'application/json',
       },
-    });
+    }));
 
   await assert.rejects(
     fetchPrivateMlTracePage(
@@ -229,13 +232,13 @@ test('rejects non-JSON and malformed JSON', async () => {
 });
 
 test('rejects oversized response before reading body', async () => {
-  const huge: typeof fetch = async () =>
+  const huge = asFetch(async () =>
     new Response('{}', {
       headers: {
         'content-type': 'application/json',
         'content-length': '999999999',
       },
-    });
+    }));
 
   await assert.rejects(
     fetchPrivateMlTracePage(

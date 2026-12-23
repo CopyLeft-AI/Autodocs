@@ -112,6 +112,17 @@ test('reject Model-0/Model-1 index confusion', () => {
   );
 });
 
+test('accept the thinking budgets llama.cpp was asked for', () => {
+  const batch = good();
+
+  Object.assign(
+    batch.records[0].trace.request_settings,
+    { reasoning_budget_tokens: 5000, thinking_budget_tokens: 5000 },
+  );
+
+  assert.doesNotThrow(() => validateTraceBatch(batch, job));
+});
+
 test('reject forbidden settings and unexpected fields', () => {
   const batch = good();
 

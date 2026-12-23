@@ -207,6 +207,15 @@ export const SESSION_PATHS: OpenApiPaths = {
       responses: { '200': jsonResponse('Deleted.', { type: 'object', properties: { deleted: { type: 'boolean' } } }), ...ACCESS_ERRORS },
     },
   },
+  '/api/terminal-sessions/{terminalSessionId}/annotations/{annotationId}/inference': {
+    get: {
+      tags: [ANNOTATIONS],
+      summary: 'Read the Model 1 requests behind an annotation',
+      description: 'Prompt, thinking and answer of each attempt, five per page. The prompt contains terminal text.',
+      parameters: [SESSION_ID, pathParameter('annotationId', 'The annotation id.'), { name: 'page', in: 'query', required: false, schema: { type: 'integer', minimum: 0, maximum: 999 } }],
+      responses: { '200': jsonResponse('One page of attempts.', { type: 'object' }), '400': errorResponse('Invalid identifier or page.'), ...ACCESS_ERRORS },
+    },
+  },
   '/api/terminal-sessions/{terminalSessionId}/layers': {
     post: {
       tags: [ANNOTATIONS],

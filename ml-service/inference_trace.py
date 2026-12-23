@@ -62,6 +62,8 @@ class ChatResponseCapture:
             "repeat_penalty",
             "reasoning_effort",
             "chat_template_kwargs",
+            "reasoning_budget_tokens",
+            "thinking_budget_tokens",
             "top_k",
             "top_p",
         )

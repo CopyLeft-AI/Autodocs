@@ -79,7 +79,7 @@ stage(
 );
 
 stage(
-  'api/terminal-sessions/[sessionId]/annotations/[annotationId]/inference/route.ts',
+  'api/terminal-sessions/[terminalSessionId]/annotations/[annotationId]/inference/route.ts',
   'route.ts',
   [
     [
@@ -255,7 +255,7 @@ function context(
 ) {
   return {
     params: Promise.resolve({
-      sessionId: s,
+      terminalSessionId: s,
       annotationId: a,
     }),
   };

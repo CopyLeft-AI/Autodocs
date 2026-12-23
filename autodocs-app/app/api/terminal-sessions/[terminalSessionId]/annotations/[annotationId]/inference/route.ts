@@ -32,7 +32,7 @@ export async function GET(
   request: NextRequest,
   context: {
     params: Promise<{
-      sessionId: string;
+      terminalSessionId: string;
       annotationId: string;
     }>;
   },
@@ -47,7 +47,7 @@ export async function GET(
       );
     }
 
-    const { sessionId, annotationId } =
+    const { terminalSessionId: sessionId, annotationId } =
       await context.params;
 
     if (

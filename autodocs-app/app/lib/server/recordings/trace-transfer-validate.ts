@@ -19,6 +19,7 @@ const TRACE_FIELDS = [
 const REQUEST_SETTINGS = new Set([
   'model', 'stream', 'temperature', 'max_tokens', 'repeat_penalty',
   'reasoning_effort', 'chat_template_kwargs', 'top_k', 'top_p',
+  'reasoning_budget_tokens', 'thinking_budget_tokens',
 ]);
 
 export type Trace = {

@@ -250,21 +250,14 @@ class JobStore:
             return True
 
     async def delete_inactive(self, job_id: str) -> None:
-        """Remove a failed or cancelled job and its uploaded recording."""
+        """Remove a failed or cancelled job, its recording and its private traces."""
         async with self._lock:
             state = self._load(job_id)
             if state["status"] not in REMOVABLE_STATUSES:
                 raise ValueError("Only failed or cancelled jobs may be deleted.")
-            if self._inference_traces.has_pending(job_id):
-                raise ValueError(
-                    "Cannot delete job with untransferred inference traces"
-                )
-            # Older snapshots lack the field.
-            # New jobs must finish their worker before deletion.
-            if state.get("traceExportReady") is False:
-                raise ValueError(
-                    "Cannot delete job before trace export is finalized"
-                )
+            # Traces hold private prompts, so they go first: if that fails, the
+            # job is still listed and the deletion can be tried again.
+            self._inference_traces.delete(job_id)
             self._input_path(job_id).unlink(missing_ok=True)
             self._state_path(job_id).unlink()
 
