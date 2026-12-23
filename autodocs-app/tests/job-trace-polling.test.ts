@@ -104,6 +104,10 @@ copyAndRewire('job-service.ts', [
 
 copyAndRewire('trace-transfer-service.ts', [
   [
+    "from '@/app/lib/server/db'",
+    "from './mocks.mjs'",
+  ],
+  [
     "from '@/app/lib/server/ml-jobs'",
     "from './mocks.mjs'",
   ],
@@ -190,6 +194,8 @@ export function reset(options = {}) {
     }],
     currentPage: 0,
     importedIds: [],
+    acknowledged: [],
+    acknowledgeFails: 0,
     ...structuredClone(options),
   };
 
@@ -386,6 +392,23 @@ export async function fetchPrivateMlTracePage(
   return structuredClone(page);
 }
 
+export async function acknowledgePrivateMlTraces(_url, _token, _job, ids) {
+  if (fixture.row.trace_imported_at !== null) {
+    throw new Error('Marked as imported before the ML copy was erased');
+  }
+
+  if (!ids.every((id) => fixture.importedIds.includes(id))) {
+    throw new Error('Erased before the import was committed');
+  }
+
+  if (fixture.acknowledgeFails > 0) {
+    fixture.acknowledgeFails--;
+    throw new Error('Synthetic acknowledgement failure');
+  }
+
+  fixture.acknowledged.push(...ids);
+}
+
 export async function insertInferenceTraceBatch(
   _client,
   _actor,
@@ -403,9 +426,9 @@ export async function insertInferenceTraceBatch(
     );
   }
 
-  for (const item of raw.records) {
-    if (!fixture.importedIds.includes(item.id)) {
-      fixture.importedIds.push(item.id);
+  for (const { trace } of raw.records) {
+    if (!fixture.importedIds.includes(trace.id)) {
+      fixture.importedIds.push(trace.id);
     }
   }
 
@@ -770,12 +793,12 @@ test(
     ready({
       pages: [
         {
-          records: [{ id: 'trace-1' }],
+          records: [{ trace: { id: 'trace-1' } }],
           has_more: true,
           next_cursor: mocks.ids.job,
         },
         {
-          records: [{ id: 'trace-2' }],
+          records: [{ trace: { id: 'trace-2' } }],
           has_more: false,
           next_cursor: null,
         },
@@ -808,6 +831,59 @@ test(
       mocks.inspect().row.trace_imported_count,
       2,
     );
+
+    assert.deepEqual(
+      mocks.inspect().acknowledged,
+      ['trace-1', 'trace-2'],
+    );
+  },
+);
+
+test(
+  'a failed acknowledgement leaves the job unmarked and is retried',
+  async () => {
+    const pages = [{
+      records: [{ trace: { id: 'trace-1' } }],
+      has_more: false,
+      next_cursor: null,
+    }];
+
+    ready({ pages, acknowledgeFails: 1 });
+
+    const transfer = () =>
+      service.transferFinishedJobInferenceTraces(
+        mocks.ids.user,
+        mocks.ids.job,
+        mocks.ids.session,
+      );
+
+    await assert.rejects(transfer(), /acknowledgement failure/);
+
+    const current = mocks.inspect();
+    assert.equal(current.row.trace_imported_at, null);
+    assert.deepEqual(current.acknowledged, []);
+    assert.deepEqual(current.importedIds, ['trace-1']);
+
+    mocks.reset({ ...current, currentPage: 0 });
+    await transfer();
+
+    assert.deepEqual(mocks.inspect().acknowledged, ['trace-1']);
+    assert.equal(mocks.inspect().calls.mark, 1);
+  },
+);
+
+test(
+  'a job whose ML copies are already gone can still be marked',
+  async () => {
+    ready({ importedIds: ['trace-1'] });
+
+    await service.transferFinishedJobInferenceTraces(
+      mocks.ids.user,
+      mocks.ids.job,
+      mocks.ids.session,
+    );
+
+    assert.equal(mocks.inspect().row.trace_imported_count, 1);
   },
 );
 
@@ -817,12 +893,12 @@ test(
     ready({
       pages: [
         {
-          records: [{ id: 'trace-1' }],
+          records: [{ trace: { id: 'trace-1' } }],
           has_more: true,
           next_cursor: mocks.ids.job,
         },
         {
-          records: [{ id: 'trace-2' }],
+          records: [{ trace: { id: 'trace-2' } }],
           has_more: false,
           next_cursor: null,
         },

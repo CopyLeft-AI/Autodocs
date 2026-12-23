@@ -138,8 +138,7 @@ export async function insertInferenceTraceBatch(
 
   if (!batch.has_more) {
     // Reconcile all attempts from every page.
-    // The caller marks the import complete in the
-    // same PostgreSQL transaction.
+    // The caller marks the import complete afterwards.
     await linkModel1AnnotationTraces(
       client,
       jobId,

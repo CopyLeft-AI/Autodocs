@@ -382,22 +382,29 @@ class JobStore:
     ) -> dict[str, object]:
         """Only export terminal jobs with a finished worker."""
         async with self._lock:
-            state = self._load(job_id)
-
-            if (
-                state["status"] not in (
-                    "completed", "failed", "cancelled"
-                )
-                or state.get("traceExportReady") is not True
-            ):
-                raise TraceExportNotReady(
-                    "Inference trace export is not finalized"
-                )
-
+            self._require_finalized_traces(job_id)
             return self._inference_traces.read_batch(
                 job_id,
                 after=after,
                 limit=limit,
+            )
+
+    async def acknowledge_inference_traces(
+        self, job_id: str, trace_ids: list[str]
+    ) -> None:
+        """Erase traces that are safely stored in the application database."""
+        async with self._lock:
+            self._require_finalized_traces(job_id)
+            self._inference_traces.acknowledge(job_id, trace_ids)
+
+    def _require_finalized_traces(self, job_id: str) -> None:
+        state = self._load(job_id)
+        if (
+            state["status"] not in ("completed", "failed", "cancelled")
+            or state.get("traceExportReady") is not True
+        ):
+            raise TraceExportNotReady(
+                "Inference trace export is not finalized"
             )
 
     async def has_pending_inference_traces(

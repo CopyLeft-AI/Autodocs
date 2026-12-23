@@ -1,3 +1,4 @@
+import { db } from '@/app/lib/server/db';
 import {
   mlServiceUrl,
   readMlJob,
@@ -6,6 +7,7 @@ import {
 import { transaction } from './access';
 import { insertInferenceTraceBatch } from './inference-trace-import';
 import {
+  acknowledgePrivateMlTraces,
   fetchPrivateMlTracePage,
   TRACE_TRANSFER_PAGE_SIZE,
 } from './ml-trace-transfer-client';
@@ -15,10 +17,8 @@ const MAX_PAGES = 250;
 /**
  * Transfer immutable ML attempts into PostgreSQL.
  *
- * Each page is committed independently and is safe to retry.
- * No ML files are acknowledged or deleted here.
- *
- * This function is not yet attached to web routes or job polling.
+ * Each page is committed independently and is safe to retry. The ML service
+ * erases its copy of a page only after that page is committed here.
  */
 export async function transferFinishedJobInferenceTraces(
   actorUserId: string,
@@ -63,49 +63,34 @@ export async function transferFinishedJobInferenceTraces(
       TRACE_TRANSFER_PAGE_SIZE,
     );
 
-    const result = await transaction(async (client) => {
-      const imported = await insertInferenceTraceBatch(
+    const result = await transaction((client) =>
+      insertInferenceTraceBatch(
         client,
         actorUserId,
         jobId,
         sessionId,
         raw,
         after,
+      ),
+    );
+
+    // The page is committed, so the ML service may erase its own copy.
+    if (result.records.length > 0) {
+      await acknowledgePrivateMlTraces(
+        mlBaseUrl,
+        secret,
+        jobId,
+        result.records.map(({ trace }) => trace.id),
       );
-
-      if (!imported.has_more) {
-        // Commit the final page and import confirmation atomically.
-        // Partial pages do not mark the job as fully imported.
-        const marked = await client.query(
-          `UPDATE terminal_session_jobs
-              SET trace_imported_at =
-                    COALESCE(trace_imported_at, NOW()),
-                  trace_imported_count = (
-                    SELECT COUNT(*)::integer
-                      FROM inference_traces
-                     WHERE job_id = $1
-                       AND terminal_session_id = $3
-                  )
-            WHERE id = $1
-              AND user_id = $2
-              AND target_session_id = $3
-            RETURNING id`,
-          [jobId, actorUserId, sessionId],
-        );
-
-        if (marked.rowCount !== 1) {
-          throw new Error(
-            'Could not confirm private inference trace import',
-          );
-        }
-      }
-
-      return imported;
-    });
+    }
 
     count += result.records.length;
 
     if (!result.has_more) {
+      // Only now: a job marked as imported is never polled for traces again,
+      // so a failed acknowledgement must leave it unmarked and be retried.
+      await markTracesImported(actorUserId, jobId, sessionId);
+
       return {
         importedOrVerified: count,
         pages: page + 1,
@@ -124,4 +109,33 @@ export async function transferFinishedJobInferenceTraces(
   throw new Error(
     'Private inference transfer exceeded maximum page count',
   );
+}
+
+async function markTracesImported(
+  actorUserId: string,
+  jobId: string,
+  sessionId: string,
+): Promise<void> {
+  const marked = await db.query(
+    `UPDATE terminal_session_jobs
+        SET trace_imported_at =
+              COALESCE(trace_imported_at, NOW()),
+            trace_imported_count = (
+              SELECT COUNT(*)::integer
+                FROM inference_traces
+               WHERE job_id = $1
+                 AND terminal_session_id = $3
+            )
+      WHERE id = $1
+        AND user_id = $2
+        AND target_session_id = $3
+      RETURNING id`,
+    [jobId, actorUserId, sessionId],
+  );
+
+  if (marked.rowCount !== 1) {
+    throw new Error(
+      'Could not confirm private inference trace import',
+    );
+  }
 }

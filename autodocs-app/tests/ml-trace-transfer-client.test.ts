@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  acknowledgePrivateMlTraces,
   fetchPrivateMlTracePage,
   TRACE_TRANSFER_PAGE_SIZE,
 } from '../app/lib/server/recordings/ml-trace-transfer-client.ts';
@@ -262,4 +263,48 @@ test('supports explicit IPv6 loopback', async () => {
       );
     }),
   );
+});
+
+test('acknowledges the imported traces and accepts only 204', async () => {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const answer = (status: number) =>
+    asFetch(async (url, init) => {
+      calls.push({ url: String(url), init: init as RequestInit });
+      return new Response(null, { status });
+    });
+
+  await acknowledgePrivateMlTraces(base, token, job, [cursor], answer(204));
+
+  assert.equal(calls[0].url, `${base}/internal/jobs/${job}/inference-traces/acknowledge`);
+  assert.equal(calls[0].init?.method, 'POST');
+  assert.equal(calls[0].init?.redirect, 'error');
+  assert.equal(calls[0].init?.body, JSON.stringify({ ids: [cursor] }));
+  assert.equal(new Headers(calls[0].init?.headers).get('X-Autodocs-Trace-Token'), token);
+
+  await assert.rejects(
+    acknowledgePrivateMlTraces(base, token, job, [cursor], answer(404)),
+    /HTTP 404/,
+  );
+});
+
+test('never sends an acknowledgement to a remote host or for a bad id', async () => {
+  let called = false;
+  const never = asFetch(async () => {
+    called = true;
+    throw new Error('Unexpected fetch');
+  });
+
+  await assert.rejects(
+    acknowledgePrivateMlTraces('http://172.16.0.7:8500', token, job, [cursor], never),
+    /loopback/,
+  );
+  await assert.rejects(
+    acknowledgePrivateMlTraces(base, undefined, job, [cursor], never),
+    /not configured/,
+  );
+  await assert.rejects(
+    acknowledgePrivateMlTraces(base, token, job, ['../x'], never),
+    /identifier/,
+  );
+  assert.equal(called, false);
 });

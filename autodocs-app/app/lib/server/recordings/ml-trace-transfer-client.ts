@@ -11,35 +11,11 @@ const MAX_FILE_BYTES = 4 * 1024 * 1024;
 
 export const TRACE_TRANSFER_PAGE_SIZE = 4;
 
-/**
- * Read one page from the authenticated loopback-only ML endpoint.
- *
- * Returns unknown. The PostgreSQL importer independently validates
- * every field before inserting data.
- */
-export async function fetchPrivateMlTracePage(
+/** Refuse to send the transfer secret anywhere but a loopback ML service. */
+function privateMlEndpoint(
   mlBaseUrl: string,
   secret: string | undefined,
-  jobId: string,
-  after: string | null = null,
-  limit = TRACE_TRANSFER_PAGE_SIZE,
-  fetchImpl: typeof fetch = fetch,
-): Promise<unknown> {
-  if (
-    !UUID.test(jobId) ||
-    (after !== null && !UUID.test(after))
-  ) {
-    throw new Error('Invalid inference transfer identifier');
-  }
-
-  if (
-    !Number.isSafeInteger(limit) ||
-    limit < 1 ||
-    limit > 20
-  ) {
-    throw new Error('Invalid inference transfer page size');
-  }
-
+): { base: URL; token: string } {
   if (
     typeof secret !== 'string' ||
     !TOKEN.test(secret)
@@ -75,6 +51,40 @@ export async function fetchPrivateMlTracePage(
     );
   }
 
+  return { base, token: secret };
+}
+
+/**
+ * Read one page from the authenticated loopback-only ML endpoint.
+ *
+ * Returns unknown. The PostgreSQL importer independently validates
+ * every field before inserting data.
+ */
+export async function fetchPrivateMlTracePage(
+  mlBaseUrl: string,
+  secret: string | undefined,
+  jobId: string,
+  after: string | null = null,
+  limit = TRACE_TRANSFER_PAGE_SIZE,
+  fetchImpl: typeof fetch = fetch,
+): Promise<unknown> {
+  if (
+    !UUID.test(jobId) ||
+    (after !== null && !UUID.test(after))
+  ) {
+    throw new Error('Invalid inference transfer identifier');
+  }
+
+  if (
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > 20
+  ) {
+    throw new Error('Invalid inference transfer page size');
+  }
+
+  const { base, token } = privateMlEndpoint(mlBaseUrl, secret);
+
   const url = new URL(
     `/internal/jobs/${jobId}/inference-traces`,
     base,
@@ -89,7 +99,7 @@ export async function fetchPrivateMlTracePage(
   const response = await fetchImpl(url.toString(), {
     method: 'GET',
     headers: {
-      'X-Autodocs-Trace-Token': secret,
+      'X-Autodocs-Trace-Token': token,
       Accept: 'application/json',
       'Cache-Control': 'no-store',
     },
@@ -182,6 +192,45 @@ export async function fetchPrivateMlTracePage(
   } catch {
     throw new Error(
       'Invalid private inference transfer JSON',
+    );
+  }
+}
+
+/**
+ * Tell the ML service that these traces are committed to PostgreSQL, so it
+ * erases its own copies. Repeating the call is harmless.
+ */
+export async function acknowledgePrivateMlTraces(
+  mlBaseUrl: string,
+  secret: string | undefined,
+  jobId: string,
+  traceIds: readonly string[],
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  if (!UUID.test(jobId) || !traceIds.every((id) => UUID.test(id))) {
+    throw new Error('Invalid inference transfer identifier');
+  }
+
+  const { base, token } = privateMlEndpoint(mlBaseUrl, secret);
+
+  const response = await fetchImpl(
+    new URL(`/internal/jobs/${jobId}/inference-traces/acknowledge`, base).toString(),
+    {
+      method: 'POST',
+      headers: {
+        'X-Autodocs-Trace-Token': token,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ ids: traceIds }),
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(30_000),
+    },
+  );
+
+  if (response.status !== 204) {
+    throw new Error(
+      `Private inference acknowledgement failed (HTTP ${response.status})`,
     );
   }
 }

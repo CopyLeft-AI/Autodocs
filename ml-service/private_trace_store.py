@@ -403,6 +403,26 @@ class PrivateTraceStore:
             ),
         }
 
+    def acknowledge(self, job_id: str, trace_ids: list[str]) -> None:
+        """Erase exactly the traces another store has confirmed.
+
+        Repeating a confirmation is harmless. Once no trace is left, the job's
+        directory goes too, with any temporary file a crash left behind.
+        """
+        names = [f"{_uuid(trace_id)}.json" for trace_id in trace_ids]
+        directory = self.root / _uuid(job_id)
+        if not self.root.exists():
+            return
+        _private_directory(self.root)
+        if not directory.exists():
+            return
+        _private_directory(directory)
+        for name in names:
+            (directory / name).unlink(missing_ok=True)
+        _fsync_directory(directory)
+        if not self.has_pending(job_id):
+            self.delete(job_id)
+
     def delete(self, job_id: str) -> None:
         """Erase every trace of one job, transferred or not."""
         try:
