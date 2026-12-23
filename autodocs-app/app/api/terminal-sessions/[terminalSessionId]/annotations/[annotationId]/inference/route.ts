@@ -92,11 +92,25 @@ export async function GET(
       );
     }
 
+    const models = params.getAll('model');
+    const model = models[0] ?? 'model1';
+
+    if (
+      models.length > 1 ||
+      (model !== 'model0' && model !== 'model1')
+    ) {
+      return reply(
+        { message: 'Invalid model' },
+        400,
+      );
+    }
+
     const data = await readAnnotationInferencePage(
       user.id,
       sessionId,
       annotationId,
       page,
+      model,
     );
 
     return data

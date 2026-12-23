@@ -11,7 +11,7 @@ function payload() {
   return {
     sessionId: session, annotationId: annotation, origin: 'ai', aiJobId: null, aiEventIndex: 2,
     model1: { page: 0, pageSize: 5, hasMore: false, nextPage: null, attempts: [{
-      id: trace, requestGroupId: group, attemptNo: 2, eventIndex: 2,
+      id: trace, requestGroupId: group, attemptNo: 2, eventIndex: 2, chunkIndex: null,
       backend: 'llamacpp', model: 'synthetic', status: 'failed',
       promptText: 'EXACT PRIVATE PROMPT', reasoningText: null, answerText: 'partial',
       promptTokens: 123, reasoningTokens: null, completionTokens: 9, totalTokens: 132,
@@ -31,12 +31,37 @@ test('safe same-origin GET and exact prompt', async () => {
     url = input; init = options; return reply();
   }) as unknown as typeof fetch;
   const result = await fetchAnnotationInferencePage(session, annotation, 0, undefined, fetchMock);
-  assert.equal(url, `/api/terminal-sessions/${session}/annotations/${annotation}/inference?page=0`);
+  assert.equal(url, `/api/terminal-sessions/${session}/annotations/${annotation}/inference?page=0&model=model1`);
   assert.equal(init.credentials, 'same-origin');
   assert.equal(init.cache, 'no-store');
   assert.equal(init.redirect, 'error');
-  assert.equal(result.model1.attempts[0].promptText, 'EXACT PRIVATE PROMPT');
-  assert.equal(result.model1.attempts[0].reasoningText, null);
+  assert.equal(result.model1?.attempts[0].promptText, 'EXACT PRIVATE PROMPT');
+  assert.equal(result.model1?.attempts[0].reasoningText, null);
+});
+
+test('Model 0 is asked for by name and must be what comes back', async () => {
+  let url = '';
+  const { model1, ...rest } = payload();
+  const answer = (body: unknown) => (async (input: string) => {
+    url = input; return reply(body);
+  }) as unknown as typeof fetch;
+  const model0 = { ...model1, attempts: [{ ...model1.attempts[0], eventIndex: null, chunkIndex: 3 }] };
+
+  const result = await fetchAnnotationInferencePage(session, annotation, 0, undefined, answer({ ...rest, model0 }), 'model0');
+  assert.match(url, /\?page=0&model=model0$/);
+  assert.equal(result.model0?.attempts[0].chunkIndex, 3);
+
+  await assert.rejects(
+    fetchAnnotationInferencePage(session, annotation, 0, undefined, answer(payload()), 'model0'),
+    InspectorFetchError,
+  );
+});
+
+test('the inspector offers both models and is in English', () => {
+  const ui = readFileSync(new URL('../app/components/editor/InferenceInspector.tsx',import.meta.url),'utf8');
+  assert.match(ui, /id: 'model0'/);
+  assert.match(ui, /id: 'model1'/);
+  assert.doesNotMatch(ui, /[äöüß]|Antwort|Modell/);
 });
 
 test('bad IDs and pages fail before HTTP', async () => {
@@ -98,9 +123,9 @@ test('Inspector has three tabs, retry and unavailable-thinking states', () => {
   const ui = readFileSync(new URL('../app/components/editor/InferenceInspector.tsx',import.meta.url),'utf8');
   assert.match(ui, /\['prompt', 'Prompt'\]/);
   assert.match(ui, /\['thinking', 'Thinking'\]/);
-  assert.match(ui, /\['answer', 'Antwort'\]/);
-  assert.match(ui, /Keine Thinking-Ausgabe verfügbar/);
-  assert.match(ui, /Erneut versuchen/);
+  assert.match(ui, /\['answer', 'Answer'\]/);
+  assert.match(ui, /No thinking available/);
+  assert.match(ui, /Try again/);
   assert.match(ui, /controller\.abort\(\)/);
 });
 

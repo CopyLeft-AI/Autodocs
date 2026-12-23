@@ -3,15 +3,36 @@ import { requireAccess, transaction } from './access';
 export const ANNOTATION_INFERENCE_PAGE_SIZE = 5;
 export const ANNOTATION_INFERENCE_MAX_PAGE = 999;
 
-/** Read only linked Model-1 attempts for one annotation. */
-export const ANNOTATION_INFERENCE_LIST_SQL = `
-SELECT t.id, t.request_group_id, t.attempt_no, t.event_index,
+/** Model 1 describes one event; Model 0 decides where the events begin. */
+export type InspectedModel = 'model0' | 'model1';
+
+const TRACE_COLUMNS = `t.id, t.request_group_id, t.attempt_no, t.event_index,
+       t.chunk_index,
        t.model_backend, t.model_name, t.status, t.prompt_text,
        t.reasoning_text, t.answer_text, t.prompt_tokens,
        t.reasoning_tokens, t.completion_tokens, t.total_tokens,
        t.finish_reason, t.thinking_enabled, t.request_settings,
        t.response_usage, t.error_text, t.started_at, t.finished_at,
-       t.source_sha256
+       t.source_sha256`;
+
+/**
+ * Every Model-0 attempt of the analysis that produced one annotation. Model 0
+ * judges sections of the recording, so its calls belong to no single annotation.
+ */
+export const BOUNDARY_INFERENCE_LIST_SQL = `
+SELECT ${TRACE_COLUMNS}
+FROM inference_traces AS t
+WHERE t.terminal_session_id = $1::uuid
+  AND t.job_id = $2::uuid
+  AND t.model_step = 'boundaries'
+ORDER BY t.chunk_index ASC, t.started_at ASC,
+         t.attempt_no ASC, t.id ASC
+LIMIT $3::integer OFFSET $4::integer
+`;
+
+/** Read only linked Model-1 attempts for one annotation. */
+export const ANNOTATION_INFERENCE_LIST_SQL = `
+SELECT ${TRACE_COLUMNS}
 FROM annotation_inference_links AS l
 JOIN inference_traces AS t
   ON t.id = l.trace_id
@@ -37,6 +58,7 @@ interface TraceRow {
   request_group_id: string;
   attempt_no: number;
   event_index: number | null;
+  chunk_index: number | null;
   model_backend: string;
   model_name: string;
   status: string;
@@ -67,6 +89,7 @@ function presentTrace(t: TraceRow) {
     requestGroupId: t.request_group_id,
     attemptNo: t.attempt_no,
     eventIndex: t.event_index,
+    chunkIndex: t.chunk_index,
     backend: t.model_backend,
     model: t.model_name,
     status: t.status,
@@ -93,6 +116,7 @@ export async function readAnnotationInferencePage(
   sessionId: string,
   annotationId: string,
   page: number,
+  model: InspectedModel = 'model1',
 ) {
   if (
     !Number.isSafeInteger(page) ||
@@ -120,11 +144,15 @@ export async function readAnnotationInferencePage(
 
     if (!annotation) return null;
 
+    // An annotation without its job (written by hand, or the job is gone) has
+    // no Model-0 calls: the job id is NULL and matches nothing.
     const result = await client.query<TraceRow>(
-      ANNOTATION_INFERENCE_LIST_SQL,
+      model === 'model0'
+        ? BOUNDARY_INFERENCE_LIST_SQL
+        : ANNOTATION_INFERENCE_LIST_SQL,
       [
         sessionId,
-        annotationId,
+        model === 'model0' ? annotation.ai_job_id : annotationId,
         ANNOTATION_INFERENCE_PAGE_SIZE + 1,
         page * ANNOTATION_INFERENCE_PAGE_SIZE,
       ],
@@ -133,21 +161,25 @@ export async function readAnnotationInferencePage(
     const hasMore =
       result.rows.length > ANNOTATION_INFERENCE_PAGE_SIZE;
 
+    const attempts = {
+      page,
+      pageSize: ANNOTATION_INFERENCE_PAGE_SIZE,
+      hasMore,
+      nextPage: hasMore ? page + 1 : null,
+      attempts: result.rows
+        .slice(0, ANNOTATION_INFERENCE_PAGE_SIZE)
+        .map(presentTrace),
+    };
+
     return {
       sessionId,
       annotationId: annotation.id,
       origin: annotation.origin,
       aiJobId: annotation.ai_job_id,
       aiEventIndex: annotation.ai_event_index,
-      model1: {
-        page,
-        pageSize: ANNOTATION_INFERENCE_PAGE_SIZE,
-        hasMore,
-        nextPage: hasMore ? page + 1 : null,
-        attempts: result.rows
-          .slice(0, ANNOTATION_INFERENCE_PAGE_SIZE)
-          .map(presentTrace),
-      },
+      ...(model === 'model0'
+        ? { model0: attempts }
+        : { model1: attempts }),
     };
   });
 }

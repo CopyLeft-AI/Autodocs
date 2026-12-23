@@ -111,7 +111,7 @@ export function AnnotationForm({ annotation, sessionId, actions, readOnly, timeM
             className="rounded-lg border border-primary/50 px-3 py-1.5 text-sm text-primary hover:bg-primary/10">
             Inference Inspector
           </button>
-          <span className="text-xs text-muted-foreground">Ursprüngliche Modellaufrufe prüfen</span>
+          <span className="text-xs text-muted-foreground">See the prompts, thinking and answers behind it</span>
         </div>
       )}
       {inspectorOpen && (

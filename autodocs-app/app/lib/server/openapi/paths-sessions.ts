@@ -210,10 +210,10 @@ export const SESSION_PATHS: OpenApiPaths = {
   '/api/terminal-sessions/{terminalSessionId}/annotations/{annotationId}/inference': {
     get: {
       tags: [ANNOTATIONS],
-      summary: 'Read the Model 1 requests behind an annotation',
-      description: 'Prompt, thinking and answer of each attempt, five per page. The prompt contains terminal text.',
-      parameters: [SESSION_ID, pathParameter('annotationId', 'The annotation id.'), { name: 'page', in: 'query', required: false, schema: { type: 'integer', minimum: 0, maximum: 999 } }],
-      responses: { '200': jsonResponse('One page of attempts.', { type: 'object' }), '400': errorResponse('Invalid identifier or page.'), ...ACCESS_ERRORS },
+      summary: 'Read the model requests behind an annotation',
+      description: 'Prompt, thinking and answer of each attempt, five per page. model1 (the default) returns the requests that described this annotation, model0 all requests that split its recording into events. Prompts contain terminal text.',
+      parameters: [SESSION_ID, pathParameter('annotationId', 'The annotation id.'), { name: 'page', in: 'query', required: false, schema: { type: 'integer', minimum: 0, maximum: 999 } }, { name: 'model', in: 'query', required: false, schema: { type: 'string', enum: ['model0', 'model1'] } }],
+      responses: { '200': jsonResponse('One page of attempts, under model0 or model1.', { type: 'object' }), '400': errorResponse('Invalid identifier, page or model.'), ...ACCESS_ERRORS },
     },
   },
   '/api/terminal-sessions/{terminalSessionId}/layers': {

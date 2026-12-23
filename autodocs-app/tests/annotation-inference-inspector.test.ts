@@ -200,6 +200,12 @@ export async function transaction(fn) {
         };
       }
 
+      if (sql.includes('FROM inference_traces')) {
+        return {
+          rows: fixture.rows,
+        };
+      }
+
       throw new Error('Unexpected SQL');
     },
   });
@@ -267,6 +273,7 @@ function trace(i: number) {
     request_group_id: 'group',
     attempt_no: i + 1,
     event_index: 2,
+    chunk_index: null,
     model_backend: 'llamacpp',
     model_name: 'synthetic',
     status: i ? 'failed' : 'completed',
@@ -448,6 +455,46 @@ test('pagination returns five attempts', async () => {
   );
 });
 
+test('Model 0 returns every section of the same analysis only', async () => {
+  const job = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  mocks.reset({
+    annotation: { ...mocks.reset().annotation, ai_job_id: job },
+    rows: [{ ...trace(0), event_index: null, chunk_index: 4 }],
+  });
+
+  const data = await store.readAnnotationInferencePage(
+    user, session, annotationId, 1, 'model0',
+  );
+
+  assert.equal(data?.model0?.attempts[0].chunkIndex, 4);
+  assert.equal(data?.model1, undefined);
+
+  const { sql: used, params } = mocks.inspect().queries.at(-1);
+  assert.equal(used, store.BOUNDARY_INFERENCE_LIST_SQL);
+  assert.deepEqual(params, [session, job, 6, 5]);
+  assert.match(used, /t\.terminal_session_id = \$1::uuid/);
+  assert.match(used, /t\.job_id = \$2::uuid/);
+  assert.match(used, /t\.model_step = 'boundaries'/);
+  assert.doesNotMatch(used, /\bDELETE\b|\bUPDATE\b|\bINSERT\b/i);
+});
+
+test('the route passes a known model on and rejects others', async () => {
+  mocks.reset();
+  const ok = await route.GET(request('?model=model0'), context());
+  assert.equal(ok.status, 200);
+  assert.deepEqual(
+    mocks.inspect().readerCalls[0],
+    [user, session, annotationId, 0, 'model0'],
+  );
+
+  for (const suffix of ['?model=model2', '?model=', '?model=model0&model=model1']) {
+    const res = await route.GET(request(suffix), context());
+    assert.equal(res.status, 400, suffix);
+    assert.equal(res.body.message, 'Invalid model');
+  }
+  assert.equal(mocks.inspect().readerCalls.length, 1);
+});
+
 test('invalid pages rejected without DB queries', async () => {
   mocks.reset();
 
@@ -566,7 +613,7 @@ test('valid UUIDs and page reach data reader', async () => {
 
   assert.deepEqual(
     mocks.inspect().readerCalls[0],
-    [user, session, annotationId, 3],
+    [user, session, annotationId, 3, 'model1'],
   );
 
   assert.match(
