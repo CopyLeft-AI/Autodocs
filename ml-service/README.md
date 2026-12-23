@@ -24,13 +24,15 @@ permissions and API keys are never returned by the API.
 | `maxAttempts` | Chat backends: retries on 429/5xx |
 | `reasoningEffort` | `annotate` with Ollama: `low`, `medium` or `high` |
 | `summaryWordLimit` | `annotate`: words per summary |
+| `thinkingTokens` | llama.cpp: most thinking tokens per request when a job allows thinking, on top of `maxTokens` (default 500 for `boundaries`, 800 for `annotate`) |
 
 `processing` holds `remoteApiConcurrency`, `maxConcurrentJobs` (read at service
 start) and `inferenceLocation` (`auto`, `local`, `remote`).
 
 Resolution order for every value: config file, then the legacy environment
 variable (`LLM_BACKEND`, `MODEL0_NAME`, `MODEL1_NAME`, `OLLAMA_URL`,
-`LLAMACPP_BASE_URL`, `CLOUDTEMPLE_*`, `MAX_NEW_TOKENS`, `SUMMARY_WORD_LIMIT`,
+`LLAMACPP_BASE_URL`, `LLAMACPP_MODEL0_THINKING_TOKENS`,
+`LLAMACPP_MODEL1_THINKING_TOKENS`, `CLOUDTEMPLE_*`, `MAX_NEW_TOKENS`, `SUMMARY_WORD_LIMIT`,
 ...), then the built-in default. Existing env-only setups keep working. A key
 from the environment (`OPENAI_API_KEY`, `CLOUDTEMPLE_API_KEY`) is used when the
 step has none; `OPENAI_API_KEY` is only ever sent to `api.openai.com`. A running
@@ -48,8 +50,8 @@ private network (the web app requires a signed-in user for its settings API).
 ## Choosing models per analysis
 
 `POST /` and `POST /jobs` accept an optional `options` object: `boundaryModel`,
-`annotateModel`, `summaryWordLimit` (5 to 500) and `reasoningEffort`. It never
-changes the backend, server address or key. Results report the models used in
+`annotateModel`, `summaryWordLimit` (5 to 500), `reasoningEffort` and `allowThinking` (llama.cpp,
+off by default). It never changes the backend, server address or key. Results report the models used in
 `models`. To serve both models with llama.cpp, see
 [`deploy/llamacpp`](deploy/llamacpp/README.md).
 
