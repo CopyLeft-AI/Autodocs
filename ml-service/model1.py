@@ -18,6 +18,7 @@ import httpx
 
 from cloudtemple import chat_completion
 from llamacpp_chat import chat_completion as llama_chat_completion
+from inference_retry import InferenceTarget, inference_target
 from inference_retry import IncompleteInferenceResponse, run_inference, subject
 from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from config import StepConfig, load_config
@@ -387,9 +388,13 @@ async def annotate_one(
         instr = build_instruction(pkg, step.summary_word_limit)
         try:
             token = subject.set(f"event {upto + 1} · context budget {attempt_budget} tokens")
+            target_token = inference_target.set(
+                InferenceTarget(event_index=events[upto].idx)
+            )
             try:
                 text = await generate(client, instr, step, **retry_options)
             finally:
+                inference_target.reset(target_token)
                 subject.reset(token)
             if parse_depth_summary_pairs(text):
                 success = True

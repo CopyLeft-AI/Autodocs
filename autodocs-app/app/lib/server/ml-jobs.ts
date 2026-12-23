@@ -34,6 +34,8 @@ export interface MlJobStatus {
   /** The recording being analysed; added by the web app. */
   sessionId?: string | null;
   status: MlJobState;
+  /** True after all ML trace writes are finalized. */
+  traceExportReady?: boolean;
   percent: number;
   createdAt: string;
   updatedAt: string;

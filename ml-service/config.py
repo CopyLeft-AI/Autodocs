@@ -56,6 +56,7 @@ class StepConfig:
     request_retries: int = 5
     reasoning_effort: str = "low"
     summary_word_limit: int = 50
+    allow_thinking: bool = False
 
     @property
     def is_chat(self) -> bool:

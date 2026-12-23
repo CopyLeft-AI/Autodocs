@@ -11,6 +11,7 @@ export interface AnalysisOptions {
   annotateModel?: string;
   summaryWordLimit?: number;
   reasoningEffort?: 'low' | 'medium' | 'high';
+  allowThinking?: boolean;
 }
 
 export interface ModelStepChoices {
@@ -30,14 +31,59 @@ export interface AnalysisChoices {
   annotate: ModelStepChoices;
 }
 
-/** Read the service's result lines; throws when a line is not a usable event. */
-export function readResultEvents(lines: string[]): SessionEvent[] {
-  return lines.map((line) => {
-    const item = JSON.parse(line) as { summary?: unknown; depth?: unknown; xml?: unknown };
+/**
+ * Preserve the original ML event.idx alongside the parsed events.
+ * Older results without idx remain readable, but cannot be trace-linked.
+ */
+export function readResultEventsWithIndexes(lines: string[]): {
+  events: SessionEvent[];
+  eventIndexes: (number | null)[];
+} {
+  const events: SessionEvent[] = [];
+  const eventIndexes: (number | null)[] = [];
+  const seen = new Set<number>();
+
+  for (const line of lines) {
+    const item = JSON.parse(line) as {
+      idx?: unknown;
+      summary?: unknown;
+      depth?: unknown;
+      xml?: unknown;
+    };
+
     const depth = Number(item.depth);
-    if (!Number.isInteger(depth) || typeof item.summary !== 'string') throw new Error('Invalid event annotation returned by ML service.');
-    return { label: item.summary, depth, content: typeof item.xml === 'string' ? item.xml : null };
-  });
+    if (!Number.isInteger(depth) || typeof item.summary !== 'string') {
+      throw new Error('Invalid event annotation returned by ML service.');
+    }
+
+    let eventIndex: number | null = null;
+    if (item.idx !== undefined) {
+      if (
+        typeof item.idx !== 'number' ||
+        !Number.isSafeInteger(item.idx) ||
+        item.idx < 0 ||
+        seen.has(item.idx)
+      ) {
+        throw new Error('Invalid or duplicate ML event index.');
+      }
+      eventIndex = item.idx;
+      seen.add(item.idx);
+    }
+
+    events.push({
+      label: item.summary,
+      depth,
+      content: typeof item.xml === 'string' ? item.xml : null,
+    });
+    eventIndexes.push(eventIndex);
+  }
+
+  return { events, eventIndexes };
+}
+
+/** Backward-compatible reader for callers that only need events. */
+export function readResultEvents(lines: string[]): SessionEvent[] {
+  return readResultEventsWithIndexes(lines).events;
 }
 
 export function readModels(value: unknown): AnalysisModels {

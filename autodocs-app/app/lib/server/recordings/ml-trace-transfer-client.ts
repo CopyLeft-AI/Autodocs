@@ -1,0 +1,187 @@
+/**
+ * Private ML trace export.
+ * Server-side only; never import into a client component.
+ */
+
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const TOKEN = /^[A-Za-z0-9_-]{43,128}$/;
+const MAX_FILE_BYTES = 4 * 1024 * 1024;
+
+export const TRACE_TRANSFER_PAGE_SIZE = 4;
+
+/**
+ * Read one page from the authenticated loopback-only ML endpoint.
+ *
+ * Returns unknown. The PostgreSQL importer independently validates
+ * every field before inserting data.
+ */
+export async function fetchPrivateMlTracePage(
+  mlBaseUrl: string,
+  secret: string | undefined,
+  jobId: string,
+  after: string | null = null,
+  limit = TRACE_TRANSFER_PAGE_SIZE,
+  fetchImpl: typeof fetch = fetch,
+): Promise<unknown> {
+  if (
+    !UUID.test(jobId) ||
+    (after !== null && !UUID.test(after))
+  ) {
+    throw new Error('Invalid inference transfer identifier');
+  }
+
+  if (
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > 20
+  ) {
+    throw new Error('Invalid inference transfer page size');
+  }
+
+  if (
+    typeof secret !== 'string' ||
+    !TOKEN.test(secret)
+  ) {
+    throw new Error(
+      'Inference trace transfer is not configured',
+    );
+  }
+
+  let base: URL;
+
+  try {
+    base = new URL(mlBaseUrl);
+  } catch {
+    throw new Error(
+      'Invalid ML service URL for private transfer',
+    );
+  }
+
+  // Never send the transfer secret to a remote ML URL.
+  if (
+    base.protocol !== 'http:' ||
+    !['127.0.0.1', '[::1]'].includes(base.hostname) ||
+    !base.port ||
+    base.username ||
+    base.password ||
+    (base.pathname !== '/' && base.pathname !== '') ||
+    base.search ||
+    base.hash
+  ) {
+    throw new Error(
+      'Private trace transfer requires a loopback ML URL',
+    );
+  }
+
+  const url = new URL(
+    `/internal/jobs/${jobId}/inference-traces`,
+    base,
+  );
+
+  url.searchParams.set('limit', String(limit));
+
+  if (after !== null) {
+    url.searchParams.set('after', after);
+  }
+
+  const response = await fetchImpl(url.toString(), {
+    method: 'GET',
+    headers: {
+      'X-Autodocs-Trace-Token': secret,
+      Accept: 'application/json',
+      'Cache-Control': 'no-store',
+    },
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(30_000),
+  });
+
+  // Error bodies can contain private information. Never log them.
+  if (!response.ok) {
+    throw new Error(
+      `Private inference transfer failed (HTTP ${response.status})`,
+    );
+  }
+
+  if (
+    !/^application\/json(?:\s*;|\s*$)/i.test(
+      response.headers.get('content-type') ?? '',
+    )
+  ) {
+    throw new Error(
+      'Private inference transfer returned non-JSON data',
+    );
+  }
+
+  // JSON re-encoding may expand escaping relative to stored files.
+  const maxBytes =
+    limit * (MAX_FILE_BYTES * 2 + 65_536) + 65_536;
+
+  const lengthHeader = response.headers.get('content-length');
+
+  if (lengthHeader !== null) {
+    const claimed = Number(lengthHeader);
+
+    if (
+      !Number.isSafeInteger(claimed) ||
+      claimed < 0 ||
+      claimed > maxBytes
+    ) {
+      throw new Error(
+        'Private inference transfer response exceeds size limit',
+      );
+    }
+  }
+
+  if (!response.body) {
+    throw new Error(
+      'Private inference transfer response has no body',
+    );
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done) break;
+
+      received += value.byteLength;
+
+      if (received > maxBytes) {
+        await reader.cancel();
+
+        throw new Error(
+          'Private inference transfer response exceeds size limit',
+        );
+      }
+
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  try {
+    const jsonText = new TextDecoder(
+      'utf-8',
+      { fatal: true },
+    ).decode(
+      Buffer.concat(
+        chunks.map((part) => Buffer.from(part)),
+        received,
+      ),
+    );
+
+    return JSON.parse(jsonText) as unknown;
+  } catch {
+    throw new Error(
+      'Invalid private inference transfer JSON',
+    );
+  }
+}

@@ -48,23 +48,32 @@ export interface BatchSource {
   /** The person who asked for the analysis or uploaded the file. */
   actor: Actor;
   models?: AnalysisModels;
+  /** Original zero-based ML event indexes, in annotation order. */
+  eventIndexes?: (number | null)[];
+  /** Analysis job that generated these annotations. */
+  jobId?: string;
 }
 
 /** Add one new layer holding `annotations`. Existing layers are never touched. */
 export async function insertAnnotatedLayer(client: PoolClient, sessionId: string, layer: PortableLayer, source: BatchSource): Promise<void> {
   const { id: layerId } = await insertLayer(client, sessionId, layer.title);
   const models = source.models;
-  const rows = layer.annotations.map((annotation: PortableAnnotation) => ({
+  if (source.eventIndexes && source.eventIndexes.length !== layer.annotations.length) {
+    throw new Error('ML event index count does not match annotation count.');
+  }
+  const rows = layer.annotations.map((annotation: PortableAnnotation, index: number) => ({
     start_ms: annotation.startMs, end_ms: annotation.endMs, text: annotation.text.replaceAll('\u0000', ''),
     depth: annotation.depth, author_name: source.origin === 'imported' ? annotation.claimedAuthor : null,
+    ai_event_index: source.origin === 'ai' ? (source.eventIndexes?.[index] ?? null) : null,
   }));
   await client.query(
     `INSERT INTO annotations (terminal_session_id, layer_id, start_ms, end_ms, text, depth, origin, author_name,
-                              ai_backend, ai_model, boundary_backend, boundary_model)
-     SELECT $1, $2, r.start_ms, r.end_ms, r.text, r.depth, $3, r.author_name, $4, $5, $6, $7
-     FROM json_to_recordset($8) AS r(start_ms int, end_ms int, text text, depth int, author_name text)`,
+                              ai_backend, ai_model, boundary_backend, boundary_model, ai_event_index, ai_job_id)
+     SELECT $1, $2, r.start_ms, r.end_ms, r.text, r.depth, $3, r.author_name, $4, $5, $6, $7, r.ai_event_index, $9
+     FROM json_to_recordset($8) AS r(start_ms int, end_ms int, text text, depth int, author_name text, ai_event_index int)`,
     [sessionId, layerId, source.origin, models?.annotate?.backend ?? null, models?.annotate?.model ?? null,
-      models?.boundaries?.backend ?? null, models?.boundaries?.model ?? null, JSON.stringify(rows)],
+      models?.boundaries?.backend ?? null, models?.boundaries?.model ?? null, JSON.stringify(rows),
+      source.origin === 'ai' ? (source.jobId ?? null) : null],
   );
   await recordRevision(client, {
     sessionId,

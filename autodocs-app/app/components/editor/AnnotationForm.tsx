@@ -6,11 +6,13 @@ import type { Annotation } from '@/app/lib/annotations/types';
 import type { SessionEditor } from '@/app/lib/editor/use-session-editor';
 import { formatTime, parseTime } from '@/app/lib/editor/timeline';
 import { ProvenanceBadge } from './ProvenanceBadge';
+import { InferenceInspector } from './InferenceInspector';
 
 const SAVE_DELAY_MILLISECONDS = 800;
 
 interface AnnotationFormProps {
   annotation: Annotation;
+  sessionId: string;
   actions: SessionEditor['actions'];
   readOnly: boolean;
   timeMs: number;
@@ -92,8 +94,9 @@ function TimeField({ label, value, readOnly, timeMs, onCommit }: { label: string
 }
 
 /** Edit one annotation. Remount (by key) for another one. */
-export function AnnotationForm({ annotation, actions, readOnly, timeMs, durationMs, textReference, confirmingDelete, onAskDelete, onDelete }: AnnotationFormProps) {
+export function AnnotationForm({ annotation, sessionId, actions, readOnly, timeMs, durationMs, textReference, confirmingDelete, onAskDelete, onDelete }: AnnotationFormProps) {
   const text = useAutosavedText(annotation, actions, readOnly);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const setTimes = (startMs: number, endMs: number) => {
     const limit = (value: number) => Math.min(Math.max(0, value), Math.max(durationMs, annotation.endMs));
     void actions.updateAnnotation(annotation, { startMs: limit(Math.min(startMs, endMs)), endMs: limit(Math.max(startMs, endMs)) });
@@ -102,6 +105,19 @@ export function AnnotationForm({ annotation, actions, readOnly, timeMs, duration
   return (
     <div className="space-y-3">
       <ProvenanceBadge annotation={annotation} />
+      {annotation.origin === 'ai' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => setInspectorOpen(true)}
+            className="rounded-lg border border-primary/50 px-3 py-1.5 text-sm text-primary hover:bg-primary/10">
+            Inference Inspector
+          </button>
+          <span className="text-xs text-muted-foreground">Ursprüngliche Modellaufrufe prüfen</span>
+        </div>
+      )}
+      {inspectorOpen && (
+        <InferenceInspector sessionId={sessionId} annotationId={annotation.id}
+          annotationText={annotation.text} onClose={() => setInspectorOpen(false)} />
+      )}
       <label className="block space-y-1">
         <span className="text-xs text-muted-foreground">What happens in this range</span>
         <textarea ref={textReference} value={text.draft} readOnly={readOnly} maxLength={10_000} rows={6} onChange={(event) => text.setDraft(event.target.value)} onBlur={() => void text.save()}

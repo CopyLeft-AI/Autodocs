@@ -16,6 +16,7 @@ import httpx
 
 from cloudtemple import chat_completion
 from llamacpp_chat import chat_completion as llama_chat_completion
+from inference_retry import InferenceTarget, inference_target
 from inference_retry import run_inference, subject
 from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from concurrency import RequestLimiter, effective_concurrency
@@ -362,9 +363,13 @@ async def stream_boundary_decisions(
 
     async def classify(index: int, prompt: str) -> bool:
         token = subject.set(f"chunk {index + 1}/{len(chunks)}")
+        target_token = inference_target.set(
+            InferenceTarget(chunk_index=index)
+        )
         try:
             return is_new_event(await classify_chunk(client, prompt, step, **retry_options))
         finally:
+            inference_target.reset(target_token)
             subject.reset(token)
 
     if history_enabled(step):
