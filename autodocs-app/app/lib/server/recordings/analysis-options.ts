@@ -54,5 +54,10 @@ export function checkAnalysisOptions(value: unknown, choices: AnalysisChoices): 
     if (!EFFORTS.includes(effort as typeof EFFORTS[number])) throw new RequestError(400, 'reasoningEffort must be low, medium or high.');
     options.reasoningEffort = effort as typeof EFFORTS[number];
   }
+  const allowThinking = requested.allowThinking;
+  if (allowThinking !== undefined) {
+    if (typeof allowThinking !== 'boolean') throw new RequestError(400, 'allowThinking must be a boolean.');
+    options.allowThinking = allowThinking;
+  }
   return options;
 }

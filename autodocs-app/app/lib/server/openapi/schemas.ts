@@ -119,7 +119,7 @@ export const SCHEMAS: Record<string, JsonSchema> = {
   },
   AnalysisOptions: {
     type: 'object',
-    properties: { boundaryModel: STRING, annotateModel: STRING, summaryWordLimit: { type: 'integer', minimum: 5, maximum: 500 }, reasoningEffort: { type: 'string', enum: ['low', 'medium', 'high'] } },
+    properties: { boundaryModel: STRING, annotateModel: STRING, summaryWordLimit: { type: 'integer', minimum: 5, maximum: 500 }, reasoningEffort: { type: 'string', enum: ['low', 'medium', 'high'] }, allowThinking: BOOLEAN },
   },
   AnalysisChoices: {
     type: 'object',
