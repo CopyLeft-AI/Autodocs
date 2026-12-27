@@ -168,6 +168,10 @@ event begins. The rules are plain language in `prompts/`:
 - `conversation_model0.txt`: list the segments, with one example.
 - `conversation_model1.txt`: label one segment.
 
+Model 1 also gets the text of an input in one piece, with backspaces applied as
+every terminal does. With other special keys (arrows, Tab, Ctrl) it reads the
+keys itself.
+
 Edit these files to change the behaviour; restart the service afterwards.
 
 A recording that does not fit is read in parts of about 200 lines at 6144
