@@ -29,7 +29,7 @@ from concurrency import RequestLimiter
 from config import StepConfig
 from context_window import context_tokens, estimate_tokens
 from inference_retry import InferenceTarget, inference_target, run_inference, subject
-from llamacpp_chat import chat_completion as llama_chat_completion
+from llamacpp_chat import AnswerTooLong, chat_completion as llama_chat_completion
 
 PROMPTS = Path(__file__).with_name("prompts")
 # The first line of a request has this number. The example in the prompt counts
@@ -37,11 +37,18 @@ PROMPTS = Path(__file__).with_name("prompts")
 FIRST_LINE = 101
 # Room for the list of segments, and for the chat template around the prompt.
 ANSWER_TOKENS = 900
+# A label is short; a model that writes more is repeating itself.
+LABEL_TOKENS = 500
+# The models copy what a person entered. Of a pasted script they only see the
+# beginning and the end, so that the copy fits into the answer.
+LINE_CHARS = 300
+TYPED_CHARS = 200
 TEMPLATE_TOKENS = 64
 # A request that fails because it is too long is halved down to this many lines.
 SMALLEST_PART = 10
 
 _TIMESTAMP = re.compile(r'timestamp="[^"]*"')
+_ELEMENT = re.compile(r"(<[^>]*>)(.*)(</\w+>)", re.DOTALL)
 _KEY = re.compile(r"<user_input\b[^>/]*>([^<]*)</user_input>")
 _EMPTY_KEY = re.compile(r"<user_input\b[^>]*/>")
 _CUT_ESCAPE = re.compile(r"[\[O][0-9;]*[A-Za-z~]")
@@ -59,10 +66,23 @@ def is_blank(chunk) -> bool:
     return chunk.text.endswith("/>")
 
 
+def shorten(text: str, limit: int) -> str:
+    """The beginning and the end of a long text, and how much is left out."""
+    if len(text) <= limit:
+        return text
+    head, tail = limit * 2 // 3, limit // 3
+    return f"{text[:head]} ... [{len(text) - head - tail} characters left out] ... {text[-tail:]}"
+
+
+def _shorten_line(xml: str) -> str:
+    opening, inner, closing = _ELEMENT.fullmatch(xml).groups()
+    return opening + shorten(inner, LINE_CHARS) + closing
+
+
 def build_split_prompt(chunks: Sequence, first: int, end: int) -> str:
     """Ask for the segments in chunks[first:end]."""
     lines = [
-        _TIMESTAMP.sub(f'line="{FIRST_LINE + i - first}"', chunks[i].text, count=1)
+        _TIMESTAMP.sub(f'line="{FIRST_LINE + i - first}"', _shorten_line(chunks[i].text), count=1)
         for i in range(first, end) if not is_blank(chunks[i])
     ]
     heading = f"### RECORDING, line {FIRST_LINE} to line {FIRST_LINE + end - first - 1}"
@@ -123,7 +143,7 @@ def _is_too_long(error: Exception) -> bool:
     """Whether a shorter part can help: the prompt or the answer did not fit."""
     if isinstance(error, httpx.HTTPStatusError):
         return error.response.status_code in (400, 413)
-    return isinstance(error, RuntimeError) and "exceeded max_tokens" in str(error)
+    return isinstance(error, AnswerTooLong)
 
 
 async def stream_split_decisions(
@@ -136,7 +156,7 @@ async def stream_split_decisions(
     limiter: Optional[RequestLimiter] = None,
 ) -> AsyncIterator[Tuple[int, object, bool]]:
     """Yield (index, chunk, begins_segment) in order, like the key-by-key way."""
-    step = replace(step, max_tokens=max(step.max_tokens, ANSWER_TOKENS))
+    full = replace(step, max_tokens=max(step.max_tokens, ANSWER_TOKENS))
     limiter = limiter or RequestLimiter(1)
     total = len(chunks)
     last_visible = max((i for i in range(total) if not is_blank(chunks[i])), default=-1)
@@ -144,6 +164,9 @@ async def stream_split_decisions(
     async def ask(first: int, end: int) -> Tuple[int, List[int]]:
         """Segment starts from `first`, and the end of the part they are for."""
         while True:
+            # One line of the answer per segment: a short part needs a short answer,
+            # and a model that repeats itself is stopped early.
+            step = replace(full, max_tokens=min(full.max_tokens, 200 + 40 * (end - first)))
             token = subject.set(f"lines {first + 1}-{end}/{total}")
             target_token = inference_target.set(InferenceTarget(chunk_index=first))
             failure: Exception = RuntimeError(
@@ -162,6 +185,11 @@ async def stream_split_decisions(
                 if not _is_too_long(error):
                     raise
                 failure = error
+                # Too short to halve again: use what the model did name.
+                if end - first <= SMALLEST_PART and isinstance(error, AnswerTooLong):
+                    starts = read_starts(error.partial, end - first)
+                    if starts:
+                        return end, [first + position for position in starts]
             finally:
                 inference_target.reset(target_token)
                 subject.reset(token)
@@ -175,7 +203,7 @@ async def stream_split_decisions(
         if first > last_visible:
             end, starts = total, []
         else:
-            end, starts = await ask(first, last_that_fits(chunks, first, step))
+            end, starts = await ask(first, last_that_fits(chunks, first, full))
         # Control codes before the first text are part of the first segment.
         opening = next((i for i in range(first, end) if not is_blank(chunks[i])), first)
         starts = [first if i == opening else i for i in starts]
@@ -193,8 +221,8 @@ async def stream_split_decisions(
 def typed_text(event_xml: str) -> Optional[str]:
     """What the person entered in one event, written side by side.
 
-    Models misread text that arrives as one element per key. Only plain text
-    and backspaces are joined, as every terminal does. With other special keys
+    Models misread text that arrives as one element per key. Only plain text,
+    pasted lines and backspaces are joined, as every terminal does. With other special keys
     (arrows, Tab, Ctrl) the result would be a guess, so there is none.
     """
     parts = [html.unescape(key) for key in _KEY.findall(event_xml)]
@@ -206,11 +234,11 @@ def typed_text(event_xml: str) -> Optional[str]:
     for key in "".join(parts).rstrip("\r\n"):
         if key == "\x7f":
             del text[-1:]
-        elif key.isprintable():
+        elif key.isprintable() or key in "\r\n":
             text.append(key)
         else:
             return None
-    return "".join(text).strip() or None
+    return shorten("".join(text).strip(), TYPED_CHARS) or None
 
 
 def build_label_prompt(inputs: str, word_limit: int) -> str:

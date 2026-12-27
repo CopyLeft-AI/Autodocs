@@ -178,8 +178,12 @@ A recording that does not fit is read in parts of about 200 lines at 6144
 tokens. The last segment of a part is read again at the start of the next one,
 because the part may end inside it. The end of a recording is read twice for
 the same reason: models sometimes stop too early. A part whose request or answer
-is too long is halved. A useless answer fails the job; it is never replaced by a
-guess.
+is too long is halved. An answer without any segment fails the job; it is never
+replaced by a guess. When Model 1 gives no usable label, the event is labelled
+"No label: the model gave no usable answer." and the job goes on.
+
+Long lines, such as a pasted script, are shown to both models with their
+beginning and end only.
 
 Set `AUTODOCS_CONTEXT_TOKENS` to the context size of the model server.
 The section "Processing pipeline" describes the style `trained`; summaries work

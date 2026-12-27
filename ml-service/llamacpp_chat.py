@@ -51,6 +51,14 @@ def _timeout(seconds: float) -> httpx.Timeout:
     )
 
 
+class AnswerTooLong(RuntimeError):
+    """The model reached max_tokens; `partial` is what it wrote until then."""
+
+    def __init__(self, partial: str = "") -> None:
+        super().__init__("llama.cpp response exceeded max_tokens")
+        self.partial = partial.rsplit("</think>", 1)[-1]
+
+
 async def chat_completion(
     client: httpx.AsyncClient,
     prompt: str,
@@ -116,7 +124,9 @@ async def chat_completion(
             raise RuntimeError("llama.cpp returned invalid chat choice")
 
         if choice.get("finish_reason") == "length":
-            raise RuntimeError("llama.cpp response exceeded max_tokens")
+            message = choice.get("message")
+            partial = message.get("content") if isinstance(message, dict) else None
+            raise AnswerTooLong(partial if isinstance(partial, str) else "")
 
         message = choice.get("message")
         content = (
@@ -202,7 +212,7 @@ async def chat_completion(
                     chunks.append(content)
 
     if truncated:
-        raise RuntimeError("llama.cpp response exceeded max_tokens")
+        raise AnswerTooLong("".join(chunks))
 
     if not finished:
         raise IncompleteInferenceResponse(
