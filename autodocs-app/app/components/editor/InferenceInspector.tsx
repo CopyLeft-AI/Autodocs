@@ -3,8 +3,10 @@
 import { useEffect, useState } from 'react';
 import { Modal } from '@/app/components/Modal';
 import {
-  fetchAnnotationInferencePage,
+  fetchInferencePage,
   InspectorFetchError,
+  thinkingText,
+  type InferenceSource,
   type InspectedModel,
   type InspectorAttempt,
   type InspectorPage,
@@ -13,8 +15,8 @@ import {
 type Tab = 'prompt' | 'thinking' | 'answer';
 
 interface Props {
-  sessionId: string;
-  annotationId: string;
+  /** Must stay the same object while nothing changes. */
+  source: InferenceSource;
   annotationText: string;
   onClose: () => void;
 }
@@ -26,10 +28,7 @@ function count(value: number | null) {
 function tabText(attempt: InspectorAttempt, tab: Tab): string {
   if (tab === 'prompt') return attempt.promptText;
   if (tab === 'answer') return attempt.answerText ?? 'No answer was recorded.';
-  if (attempt.reasoningText !== null) return attempt.reasoningText;
-  return attempt.thinkingEnabled
-    ? 'No thinking available: the model server returned none.'
-    : 'Thinking was off for this request.';
+  return thinkingText(attempt);
 }
 
 /** Name one attempt in the picker; Model 0 by its section and verdict. */
@@ -47,7 +46,7 @@ const MODELS: { id: InspectedModel; label: string; help: string }[] = [
   { id: 'model0', label: 'Model 0: event boundaries', help: 'All requests that split this recording into events. The answer names where an event begins: either the time of one section in seconds, or the line numbers of a longer part.' },
 ];
 
-export function InferenceInspector({ sessionId, annotationId, annotationText, onClose }: Props) {
+export function InferenceInspector({ source, annotationText, onClose }: Props) {
   const [model, setModel] = useState<InspectedModel>('model1');
   const [page, setPage] = useState(0);
   const [reload, setReload] = useState(0);
@@ -60,7 +59,7 @@ export function InferenceInspector({ sessionId, annotationId, annotationText, on
     const controller = new AbortController();
     setPhase('loading');
     setData(null);
-    void fetchAnnotationInferencePage(sessionId, annotationId, page, controller.signal, undefined, model)
+    void fetchInferencePage(source, page, controller.signal, model)
       .then((result) => {
         if (controller.signal.aborted) return;
         setData(result);
@@ -72,7 +71,7 @@ export function InferenceInspector({ sessionId, annotationId, annotationText, on
         setPhase(error instanceof InspectorFetchError && error.kind === 'access' ? 'access' : 'error');
       });
     return () => controller.abort();
-  }, [sessionId, annotationId, page, reload, model]);
+  }, [source, page, reload, model]);
 
   const found = data?.[model];
   const attempts = found?.attempts ?? [];

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { fetchAnnotationInferencePage, InspectorFetchError } from '../app/lib/editor/inference-inspector-client.ts';
+import { fetchAnnotationInferencePage, fetchInferencePage, InspectorFetchError, thinkingText } from '../app/lib/editor/inference-inspector-client.ts';
 
 const session = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const annotation = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -98,6 +98,25 @@ test('reject mismatched annotation and six attempts', async () => {
   await assert.rejects(fetchAnnotationInferencePage(session, annotation, 0, undefined, (async () => reply(six)) as unknown as typeof fetch), InspectorFetchError);
 });
 
+test('a running job is asked for by job and event, and must be what comes back', async () => {
+  let url = '';
+  const live = { ...payload(), annotationId: null, aiJobId: trace, aiEventIndex: 2 };
+  const answer = (async (input: string) => { url = input; return reply(live); }) as unknown as typeof fetch;
+  const page = await fetchInferencePage({ jobId: trace, eventIndex: 2 }, 0, undefined, 'model1', answer);
+  assert.equal(url, `/api/terminal-session-jobs/${trace}/inference?event=2&page=0&model=model1`);
+  assert.equal(page.model1?.attempts.length, 1);
+  await assert.rejects(fetchInferencePage({ jobId: trace, eventIndex: 3 }, 0, undefined, 'model1', answer), InspectorFetchError);
+  await assert.rejects(fetchInferencePage({ jobId: '../x', eventIndex: 2 }, 0, undefined, 'model1', answer), InspectorFetchError);
+});
+
+test('thinking that is missing is explained', () => {
+  const attempt = payload().model1.attempts[0];
+  assert.match(thinkingText(attempt), /was off/);
+  assert.match(thinkingText({ ...attempt, thinkingEnabled: true }), /No thinking available/);
+  assert.equal(thinkingText({ ...attempt, reasoningText: 'Because' } as unknown as typeof attempt), 'Because');
+  assert.equal(thinkingText({ ...attempt, answerText: '<think>Hm.</think>\n{}' }), 'Hm.');
+});
+
 test('reject non-JSON and invalid JSON', async () => {
   await assert.rejects(fetchAnnotationInferencePage(session, annotation, 0, undefined,
     (async () => new Response('text', { headers: { 'Content-Type':'text/plain' } })) as unknown as typeof fetch), InspectorFetchError);
@@ -124,7 +143,6 @@ test('Inspector has three tabs, retry and unavailable-thinking states', () => {
   assert.match(ui, /\['prompt', 'Prompt'\]/);
   assert.match(ui, /\['thinking', 'Thinking'\]/);
   assert.match(ui, /\['answer', 'Answer'\]/);
-  assert.match(ui, /No thinking available/);
   assert.match(ui, /Try again/);
   assert.match(ui, /controller\.abort\(\)/);
 });
@@ -133,7 +151,7 @@ test('annotation selection and session ID are connected', () => {
   const form = readFileSync(new URL('../app/components/editor/AnnotationForm.tsx',import.meta.url),'utf8');
   const view = readFileSync(new URL('../app/components/editor/SessionEditorView.tsx',import.meta.url),'utf8');
   assert.match(form, /annotation\.origin === 'ai'/);
-  assert.match(form, /<InferenceInspector\b/);
+  assert.match(form, /<AnnotationInference\b/);
   assert.match(form, /sessionId=\{sessionId\}/);
   assert.match(view, /<AnnotationForm\s+sessionId=\{session\.id\}/);
 });

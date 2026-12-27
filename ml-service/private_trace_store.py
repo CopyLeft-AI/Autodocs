@@ -143,6 +143,8 @@ class PrivateTraceStore:
 
     def __init__(self, job_root: str | Path) -> None:
         self.root = Path(job_root) / "_inference_traces"
+        # Per job: file name -> step, source index and order of the attempt.
+        self._known: dict[str, dict[str, tuple]] = {}
 
     def write(self, job_id: str, record: dict) -> str:
         """Create an immutable attempt record and return its trace UUID.
@@ -303,91 +305,7 @@ class PrivateTraceStore:
         records: list[dict[str, object]] = []
 
         for path in selected:
-            flags = (
-                os.O_RDONLY
-                | getattr(os, "O_NOFOLLOW", 0)
-            )
-
-            descriptor = os.open(path, flags)
-
-            with os.fdopen(descriptor, "rb") as stream:
-                info = os.fstat(stream.fileno())
-
-                if not stat.S_ISREG(info.st_mode):
-                    raise PermissionError(
-                        "Trace is not a regular file"
-                    )
-
-                if (
-                    stat.S_IMODE(info.st_mode) != 0o600
-                    or info.st_uid != os.geteuid()
-                    or info.st_nlink != 1
-                ):
-                    raise PermissionError(
-                        "Trace file permissions or ownership invalid"
-                    )
-
-                if info.st_size > MAX_TRACE_BYTES:
-                    raise ValueError(
-                        "Oversized stored inference trace"
-                    )
-
-                raw = stream.read(MAX_TRACE_BYTES + 1)
-
-            if len(raw) > MAX_TRACE_BYTES:
-                raise ValueError(
-                    "Oversized stored inference trace"
-                )
-
-            def unique_object(pairs):
-                result = {}
-
-                for key, value in pairs:
-                    if key in result:
-                        raise ValueError(
-                            "Duplicate inference trace JSON key"
-                        )
-                    result[key] = value
-
-                return result
-
-            document = json.loads(
-                raw.decode("utf-8"),
-                object_pairs_hook=unique_object,
-            )
-
-            if (
-                not isinstance(document, dict)
-                or set(document)
-                != (_RECORD_FIELDS | {"id", "job_id"})
-            ):
-                raise ValueError(
-                    "Invalid stored inference trace structure"
-                )
-
-            if document["job_id"] != job_id:
-                raise ValueError(
-                    "Stored inference trace belongs to another job"
-                )
-
-            group, attempt = _validated({
-                key: value
-                for key, value in document.items()
-                if key not in ("id", "job_id")
-            })
-
-            expected_id = str(uuid5(
-                NAMESPACE_URL,
-                f"autodocs:inference:{job_id}:{group}:{attempt}",
-            ))
-
-            if (
-                document["id"] != expected_id
-                or path.name != f"{expected_id}.json"
-            ):
-                raise ValueError(
-                    "Stored inference trace ID mismatch"
-                )
+            raw, document = self._read(path, job_id)
 
             records.append({
                 "sha256": hashlib.sha256(raw).hexdigest(),
@@ -401,6 +319,148 @@ class PrivateTraceStore:
                 records[-1]["trace"]["id"]
                 if has_more and records else None
             ),
+        }
+
+    @staticmethod
+    def _read(path: Path, job_id: str) -> tuple[bytes, dict[str, object]]:
+        """Read one stored trace, checking its file, its fields and its ID."""
+        flags = (
+            os.O_RDONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+        )
+
+        descriptor = os.open(path, flags)
+
+        with os.fdopen(descriptor, "rb") as stream:
+            info = os.fstat(stream.fileno())
+
+            if not stat.S_ISREG(info.st_mode):
+                raise PermissionError(
+                    "Trace is not a regular file"
+                )
+
+            if (
+                stat.S_IMODE(info.st_mode) != 0o600
+                or info.st_uid != os.geteuid()
+                or info.st_nlink != 1
+            ):
+                raise PermissionError(
+                    "Trace file permissions or ownership invalid"
+                )
+
+            if info.st_size > MAX_TRACE_BYTES:
+                raise ValueError(
+                    "Oversized stored inference trace"
+                )
+
+            raw = stream.read(MAX_TRACE_BYTES + 1)
+
+        if len(raw) > MAX_TRACE_BYTES:
+            raise ValueError(
+                "Oversized stored inference trace"
+            )
+
+        def unique_object(pairs):
+            result = {}
+
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError(
+                        "Duplicate inference trace JSON key"
+                    )
+                result[key] = value
+
+            return result
+
+        document = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=unique_object,
+        )
+
+        if (
+            not isinstance(document, dict)
+            or set(document)
+            != (_RECORD_FIELDS | {"id", "job_id"})
+        ):
+            raise ValueError(
+                "Invalid stored inference trace structure"
+            )
+
+        if document["job_id"] != job_id:
+            raise ValueError(
+                "Stored inference trace belongs to another job"
+            )
+
+        group, attempt = _validated({
+            key: value
+            for key, value in document.items()
+            if key not in ("id", "job_id")
+        })
+
+        expected_id = str(uuid5(
+            NAMESPACE_URL,
+            f"autodocs:inference:{job_id}:{group}:{attempt}",
+        ))
+
+        if (
+            document["id"] != expected_id
+            or path.name != f"{expected_id}.json"
+        ):
+            raise ValueError(
+                "Stored inference trace ID mismatch"
+            )
+
+        return raw, document
+
+    def find(
+        self,
+        job_id: str,
+        *,
+        step: str,
+        index: int | None = None,
+        offset: int = 0,
+        limit: int = MAX_TRANSFER_BATCH,
+    ) -> dict[str, object]:
+        """Read the traces of one model step, or of one source index.
+
+        Works while the job is still running and changes nothing. Files are
+        immutable, so what is needed to sort them is read only once.
+        """
+        job_id = _uuid(job_id)
+        directory = self.root / job_id
+        if not self.root.exists() or not directory.exists():
+            return {"records": [], "has_more": False}
+        _private_directory(self.root)
+        _private_directory(directory)
+
+        known = self._known.setdefault(job_id, {})
+        names = {path.name for path in directory.glob("*.json")}
+        for name in known.keys() - names:
+            del known[name]
+        for name in names - known.keys():
+            _, trace = self._read(directory / name, job_id)
+            source = trace["chunk_index"]
+            if source is None:
+                source = trace["event_index"]
+            known[name] = (
+                trace["model_step"], source, trace["started_at"],
+                trace["request_group_id"], trace["attempt_no"],
+            )
+
+        matching = sorted(
+            (order, name) for name, order in known.items()
+            if order[0] == step and index in (None, order[1])
+        )
+        records = []
+        for _, name in matching[offset:offset + limit]:
+            raw, trace = self._read(directory / name, job_id)
+            records.append({
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "trace": trace,
+            })
+        return {
+            "records": records,
+            "has_more": len(matching) > offset + limit,
         }
 
     def acknowledge(self, job_id: str, trace_ids: list[str]) -> None:
@@ -429,6 +489,7 @@ class PrivateTraceStore:
             directory = self.root / _uuid(job_id)
         except ValueError:
             return  # Traces are only ever stored under a UUID.
+        self._known.pop(job_id, None)
         if not self.root.exists():
             return
         _private_directory(self.root)

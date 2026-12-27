@@ -34,6 +34,11 @@ describe('annotations of a running model', () => {
     expect(savedCounterpart(live[2].id, stored.slice(1))).toBeNull();
   });
 
+  test('know where their model requests are, also when an event has no annotation', () => {
+    const [{ annotations, requests }] = liveTimelines([{ id: 'j', status: 'running', partialAnnotations: [lines[0], lines[2]] }], 20_000);
+    expect(annotations.map((entry) => requests.get(entry.id))).toEqual([{ jobId: 'j', eventIndex: 0 }, { jobId: 'j', eventIndex: 2 }]);
+  });
+
   test('stay visible until the result has been read back', () => {
     const [saving] = liveTimelines([{ id: 'j', status: 'completed', partialAnnotations: [], result: { content: lines } }], 20_000);
     expect(saving.annotations).toHaveLength(3);

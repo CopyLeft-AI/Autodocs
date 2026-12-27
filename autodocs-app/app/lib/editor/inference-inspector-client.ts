@@ -34,9 +34,15 @@ export interface InspectorAttempts {
   attempts: InspectorAttempt[];
 }
 
+/** Where the requests are: with a saved annotation, or still with a running job. */
+export type InferenceSource =
+  | { sessionId: string; annotationId: string }
+  | { jobId: string; eventIndex: number };
+
 export interface InspectorPage {
   sessionId: string;
-  annotationId: string;
+  /** Null while the analysis is running. */
+  annotationId: string | null;
   origin: string;
   aiJobId: string | null;
   aiEventIndex: number | null;
@@ -88,9 +94,9 @@ function validAttempt(value: unknown): value is InspectorAttempt {
     && typeof value.startedAt === 'string' && optionalText(value.finishedAt);
 }
 
-function validatePage(value: unknown, sessionId: string, annotationId: string, page: number, model: InspectedModel): InspectorPage {
+function validatePage(value: unknown, expected: Partial<InspectorPage>, page: number, model: InspectedModel): InspectorPage {
   const found = object(value) ? value[model] : null;
-  if (!object(value) || value.sessionId !== sessionId || value.annotationId !== annotationId || !object(found)) {
+  if (!object(value) || !object(found) || Object.entries(expected).some(([key, wanted]) => value[key] !== wanted)) {
     throw new InspectorFetchError('invalid');
   }
   if (found.page !== page || found.pageSize !== 5 || typeof found.hasMore !== 'boolean'
@@ -117,6 +123,38 @@ export async function fetchAnnotationInferencePage(
   }
   const path = `/api/terminal-sessions/${encodeURIComponent(sessionId)}`
     + `/annotations/${encodeURIComponent(annotationId)}/inference?page=${page}&model=${model}`;
+  return requestPage(path, { sessionId, annotationId }, page, model, signal, fetchImpl);
+}
+
+export async function fetchInferencePage(
+  source: InferenceSource,
+  page: number,
+  signal?: AbortSignal,
+  model: InspectedModel = 'model1',
+  fetchImpl: typeof fetch = fetch,
+): Promise<InspectorPage> {
+  if ('annotationId' in source) {
+    return fetchAnnotationInferencePage(source.sessionId, source.annotationId, page, signal, fetchImpl, model);
+  }
+  const { jobId, eventIndex } = source;
+  if (!UUID.test(jobId) || !Number.isSafeInteger(eventIndex) || eventIndex < 0
+      || !Number.isSafeInteger(page) || page < 0 || page > MAX_PAGE) {
+    throw new InspectorFetchError('invalid');
+  }
+  return requestPage(
+    `/api/terminal-session-jobs/${encodeURIComponent(jobId)}/inference?event=${eventIndex}&page=${page}&model=${model}`,
+    { aiJobId: jobId, aiEventIndex: eventIndex }, page, model, signal, fetchImpl,
+  );
+}
+
+async function requestPage(
+  path: string,
+  expected: Partial<InspectorPage>,
+  page: number,
+  model: InspectedModel,
+  signal: AbortSignal | undefined,
+  fetchImpl: typeof fetch,
+): Promise<InspectorPage> {
   let response: Response;
   try {
     response = await fetchImpl(path, {
@@ -135,5 +173,16 @@ export async function fetchAnnotationInferencePage(
   let body: unknown;
   try { body = await response.json(); }
   catch { throw new InspectorFetchError('invalid'); }
-  return validatePage(body, sessionId, annotationId, page, model);
+  return validatePage(body, expected, page, model);
+}
+
+/** What to read under "Thinking" of one attempt. */
+export function thinkingText(attempt: InspectorAttempt): string {
+  if (attempt.reasoningText !== null) return attempt.reasoningText;
+  // Some model templates leave the thinking inside the answer.
+  const inside = /^\s*(?:<think>)?([\s\S]*?)<\/think>/.exec(attempt.answerText ?? '')?.[1].trim();
+  if (inside) return inside;
+  return attempt.thinkingEnabled
+    ? 'No thinking available: the model server returned none.'
+    : 'Thinking was off for this request.';
 }

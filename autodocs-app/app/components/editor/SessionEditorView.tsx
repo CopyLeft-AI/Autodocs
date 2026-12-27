@@ -110,6 +110,8 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
 
   const selected = shownAnnotations.find((annotation) => annotation.id === selectedId) ?? null;
   const layerAnnotations = useMemo(() => shownAnnotations.filter((annotation) => annotation.layerId === layerId), [shownAnnotations, layerId]);
+  const openLive = live.find((timeline) => timeline.layer.id === layerId);
+  const liveOfSelected = live.find((timeline) => timeline.layer.id === selected?.layerId);
   const hasMarkers = rangeA !== null && rangeB !== null && rangeB > rangeA;
   // What "the selected event" means: the selected annotation, otherwise A to B.
   const range = selected ? { startMs: selected.startMs, endMs: selected.endMs } : hasMarkers ? { startMs: rangeA, endMs: rangeB } : null;
@@ -342,12 +344,12 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
             ))}
           </div>
           <div role="tabpanel" className="min-h-0 flex-1 overflow-auto p-3">
-            {tab === 'annotation' && (selected && isLiveId(selected.id)
-              ? <LiveAnnotationDetails annotation={selected} failed={!live.find((timeline) => timeline.layer.id === selected.layerId)?.running} />
+            {tab === 'annotation' && (selected && liveOfSelected
+              ? <LiveAnnotationDetails sessionId={session.id} annotation={selected} timeline={liveOfSelected} />
               : selected
               ? <AnnotationForm sessionId={session.id} key={selected.id} annotation={selected} actions={actions} readOnly={readOnly} timeMs={timeMs} durationMs={durationMs} textReference={textReference} confirmingDelete={confirmingDelete} onAskDelete={setConfirmingDelete} onDelete={removeSelected} />
               : <div className="space-y-3 text-sm text-muted-foreground">
-                  {layerIsLive && layerAnnotations.length > 0 && <LiveAnnotationDetails annotation={layerAnnotations.at(-1)!} heading={`Newest of ${layerAnnotations.length}`} failed={!live.find((timeline) => timeline.layer.id === layerId)?.running} />}
+                  {openLive && <LiveAnnotationDetails sessionId={session.id} annotation={openLive.annotations.at(-1)!} timeline={openLive} heading={`Newest of ${openLive.annotations.length}`} />}
                   <p>{readOnly ? 'Select an annotation on the timeline to read it.' : 'Select an annotation on the timeline, or mark a new one: A where it starts, B where it ends, then C.'}</p>
                   <ProvenanceLegend />
                 </div>)}

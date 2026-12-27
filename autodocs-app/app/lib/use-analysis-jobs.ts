@@ -107,6 +107,8 @@ export function useAnalysisJobs({ onJobSaved, sessionId }: AnalysisJobsOptions =
         if (job.status === 'completed' && !savedJobIdsReference.current.has(job.id)) {
             savedJobIdsReference.current.add(job.id);
             onJobSavedReference.current?.(job.id);
+            // Its model requests are imported by a poll after the service has sealed them.
+            if (job.traceExportReady === false) setTimeout(() => void pollJob(jobId).catch(() => undefined), 3 * POLL_INTERVAL_MILLISECONDS);
         }
     }, [replaceJob]);
 

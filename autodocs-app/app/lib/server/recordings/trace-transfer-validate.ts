@@ -147,6 +147,160 @@ export function traceIdFor(
   ].join('-');
 }
 
+/** Check one exported attempt and that it belongs to this job. */
+function validateTraceEntry(raw: unknown, jobId: string): TraceEntry {
+  const entry = object(raw, 'trace entry');
+
+  exactFields(
+    entry,
+    ['sha256', 'trace'],
+    'trace entry',
+  );
+
+  if (
+    typeof entry.sha256 !== 'string' ||
+    !SHA256.test(entry.sha256)
+  ) {
+    throw new Error('Invalid source checksum');
+  }
+
+  const trace = object(entry.trace, 'trace');
+  exactFields(trace, TRACE_FIELDS, 'trace');
+
+  const id = uuid(trace.id, 'trace ID');
+  const group = uuid(
+    trace.request_group_id,
+    'request group',
+  );
+
+  if (trace.job_id !== jobId) {
+    throw new Error('Cross-job trace rejected');
+  }
+
+  const attempt = trace.attempt_no;
+
+  if (
+    typeof attempt !== 'number' ||
+    !Number.isSafeInteger(attempt) ||
+    attempt < 1
+  ) {
+    throw new Error('Invalid attempt number');
+  }
+
+  if (traceIdFor(jobId, group, attempt) !== id) {
+    throw new Error('Trace ID mismatch');
+  }
+
+  if (
+    trace.model_step !== 'boundaries' &&
+    trace.model_step !== 'annotate'
+  ) {
+    throw new Error('Invalid model step');
+  }
+
+  if (
+    typeof trace.model_backend !== 'string' ||
+    !trace.model_backend ||
+    typeof trace.model_name !== 'string' ||
+    !trace.model_name ||
+    typeof trace.prompt_text !== 'string'
+  ) {
+    throw new Error('Invalid model metadata or prompt');
+  }
+
+  counter(trace.chunk_index, 'chunk_index');
+  counter(trace.event_index, 'event_index');
+
+  if (
+    trace.model_step === 'boundaries'
+      ? trace.chunk_index === null ||
+        trace.event_index !== null
+      : trace.event_index === null ||
+        trace.chunk_index !== null
+  ) {
+    throw new Error(
+      'Trace target disagrees with model step',
+    );
+  }
+
+  if (
+    typeof trace.thinking_enabled !== 'boolean' ||
+    !['completed', 'failed', 'cancelled'].includes(
+      String(trace.status),
+    )
+  ) {
+    throw new Error('Invalid trace status or settings');
+  }
+
+  for (const key of [
+    'reasoning_text',
+    'answer_text',
+    'finish_reason',
+    'error_text',
+  ]) {
+    optionalText(trace[key], key);
+  }
+
+  for (const key of [
+    'prompt_tokens',
+    'reasoning_tokens',
+    'completion_tokens',
+    'total_tokens',
+  ]) {
+    counter(trace[key], key);
+  }
+
+  const settings = object(
+    trace.request_settings,
+    'request settings',
+  );
+
+  if (
+    Object.keys(settings).some(
+      (key) => !REQUEST_SETTINGS.has(key),
+    )
+  ) {
+    throw new Error('Forbidden request settings field');
+  }
+
+  if (trace.response_usage !== null) {
+    object(trace.response_usage, 'response usage');
+  }
+
+  if (
+    typeof trace.started_at !== 'string' ||
+    !OFFSET.test(trace.started_at) ||
+    typeof trace.finished_at !== 'string' ||
+    !OFFSET.test(trace.finished_at)
+  ) {
+    throw new Error('Invalid trace timestamps');
+  }
+
+  const start = Date.parse(trace.started_at);
+  const finish = Date.parse(trace.finished_at);
+
+  if (
+    !Number.isFinite(start) ||
+    !Number.isFinite(finish) ||
+    finish < start
+  ) {
+    throw new Error('Invalid trace time ordering');
+  }
+
+  return { sha256: entry.sha256, trace: trace as unknown as Trace };
+}
+
+/** Attempts of a job that may still be running; they come in display order. */
+export function validateLiveTraces(input: unknown, jobId: string): { records: TraceEntry[]; hasMore: boolean } {
+  uuid(jobId, 'job UUID');
+  const body = object(input, 'live traces');
+  exactFields(body, ['records', 'has_more'], 'live traces');
+  if (!Array.isArray(body.records) || body.records.length > 20 || typeof body.has_more !== 'boolean') {
+    throw new Error('Invalid live traces');
+  }
+  return { records: body.records.map((raw) => validateTraceEntry(raw, jobId)), hasMore: body.has_more };
+}
+
 /**
  * Validate an authenticated ML export page before database writes.
  * SHA-256 is validated structurally; original file bytes are not
@@ -184,154 +338,14 @@ export function validateTraceBatch(
   let previous = after;
 
   for (const raw of body.records) {
-    const entry = object(raw, 'trace entry');
+    const entry = validateTraceEntry(raw, jobId);
 
-    exactFields(
-      entry,
-      ['sha256', 'trace'],
-      'trace entry',
-    );
-
-    if (
-      typeof entry.sha256 !== 'string' ||
-      !SHA256.test(entry.sha256)
-    ) {
-      throw new Error('Invalid source checksum');
-    }
-
-    const trace = object(entry.trace, 'trace');
-    exactFields(trace, TRACE_FIELDS, 'trace');
-
-    const id = uuid(trace.id, 'trace ID');
-    const group = uuid(
-      trace.request_group_id,
-      'request group',
-    );
-
-    if (trace.job_id !== jobId) {
-      throw new Error('Cross-job trace rejected');
-    }
-
-    const attempt = trace.attempt_no;
-
-    if (
-      typeof attempt !== 'number' ||
-      !Number.isSafeInteger(attempt) ||
-      attempt < 1
-    ) {
-      throw new Error('Invalid attempt number');
-    }
-
-    if (traceIdFor(jobId, group, attempt) !== id) {
-      throw new Error('Trace ID mismatch');
-    }
-
-    if (previous !== null && id <= previous) {
+    if (previous !== null && entry.trace.id <= previous) {
       throw new Error('Duplicate or unordered trace');
     }
 
-    previous = id;
-
-    if (
-      trace.model_step !== 'boundaries' &&
-      trace.model_step !== 'annotate'
-    ) {
-      throw new Error('Invalid model step');
-    }
-
-    if (
-      typeof trace.model_backend !== 'string' ||
-      !trace.model_backend ||
-      typeof trace.model_name !== 'string' ||
-      !trace.model_name ||
-      typeof trace.prompt_text !== 'string'
-    ) {
-      throw new Error('Invalid model metadata or prompt');
-    }
-
-    counter(trace.chunk_index, 'chunk_index');
-    counter(trace.event_index, 'event_index');
-
-    if (
-      trace.model_step === 'boundaries'
-        ? trace.chunk_index === null ||
-          trace.event_index !== null
-        : trace.event_index === null ||
-          trace.chunk_index !== null
-    ) {
-      throw new Error(
-        'Trace target disagrees with model step',
-      );
-    }
-
-    if (
-      typeof trace.thinking_enabled !== 'boolean' ||
-      !['completed', 'failed', 'cancelled'].includes(
-        String(trace.status),
-      )
-    ) {
-      throw new Error('Invalid trace status or settings');
-    }
-
-    for (const key of [
-      'reasoning_text',
-      'answer_text',
-      'finish_reason',
-      'error_text',
-    ]) {
-      optionalText(trace[key], key);
-    }
-
-    for (const key of [
-      'prompt_tokens',
-      'reasoning_tokens',
-      'completion_tokens',
-      'total_tokens',
-    ]) {
-      counter(trace[key], key);
-    }
-
-    const settings = object(
-      trace.request_settings,
-      'request settings',
-    );
-
-    if (
-      Object.keys(settings).some(
-        (key) => !REQUEST_SETTINGS.has(key),
-      )
-    ) {
-      throw new Error('Forbidden request settings field');
-    }
-
-    if (trace.response_usage !== null) {
-      object(trace.response_usage, 'response usage');
-    }
-
-    if (
-      typeof trace.started_at !== 'string' ||
-      !OFFSET.test(trace.started_at) ||
-      typeof trace.finished_at !== 'string' ||
-      !OFFSET.test(trace.finished_at)
-    ) {
-      throw new Error('Invalid trace timestamps');
-    }
-
-    const start = Date.parse(trace.started_at);
-    const finish = Date.parse(trace.finished_at);
-
-    if (
-      !Number.isFinite(start) ||
-      !Number.isFinite(finish) ||
-      finish < start
-    ) {
-      throw new Error('Invalid trace time ordering');
-    }
-
-    records.push({
-      sha256: entry.sha256,
-      trace: trace as unknown as Trace,
-    });
+    previous = entry.trace.id;
+    records.push(entry);
   }
 
   if (body.has_more) {

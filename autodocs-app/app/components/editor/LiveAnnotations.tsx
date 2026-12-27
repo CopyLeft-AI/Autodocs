@@ -3,17 +3,21 @@ import { readResultEvents } from '@/app/lib/annotations/analysis';
 import { eventsFromXml } from '@/app/lib/annotations/legacy';
 import type { Annotation } from '@/app/lib/annotations/types';
 import { formatTime } from '@/app/lib/editor/timeline';
+import { AnnotationInference } from './AnnotationInference';
+import type { LiveTimeline } from '@/app/lib/editor/live';
 import { ProvenanceBadge } from './ProvenanceBadge';
 
 /** One annotation of a model that is still working: to read, not to edit. */
-export function LiveAnnotationDetails({ annotation, heading, failed }: { annotation: Annotation; heading?: string; failed: boolean }) {
+export function LiveAnnotationDetails({ sessionId, annotation, timeline, heading }: { sessionId: string; annotation: Annotation; timeline: LiveTimeline; heading?: string }) {
+  const requests = timeline.requests.get(annotation.id);
   return (
     <div className="space-y-2 text-sm text-foreground">
       {heading && <h3 className="text-xs text-primary">{heading}</h3>}
       <ProvenanceBadge annotation={annotation} />
       <p className="whitespace-pre-wrap break-words rounded-lg border border-border bg-background px-3 py-2">{annotation.text}</p>
       <p className="font-mono text-xs text-muted-foreground">{formatTime(annotation.startMs, true)} to {formatTime(annotation.endMs, true)}</p>
-      <p className="text-xs text-muted-foreground">{failed ? 'The analysis failed, so this was not saved.' : 'You can edit it when the analysis is finished.'}</p>
+      <p className="text-xs text-muted-foreground">{timeline.running ? 'You can edit it when the analysis is finished.' : 'The analysis failed, so this was not saved.'}</p>
+      {requests && <AnnotationInference sessionId={sessionId} annotationId={annotation.id} live={requests} annotationText={annotation.text} />}
     </div>
   );
 }

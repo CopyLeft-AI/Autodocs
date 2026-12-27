@@ -96,6 +96,37 @@ export async function fetchPrivateMlTracePage(
     url.searchParams.set('after', after);
   }
 
+  return readPrivateJson(url, token, limit, fetchImpl);
+}
+
+/**
+ * Look at the attempts of a job that may still be running, in the order of the
+ * inspector. The ML service keeps them until the regular transfer.
+ */
+export async function fetchPrivateMlLiveTraces(
+  mlBaseUrl: string,
+  secret: string | undefined,
+  jobId: string,
+  query: { step: 'boundaries' | 'annotate'; index: number | null; offset: number; limit: number },
+  fetchImpl: typeof fetch = fetch,
+): Promise<unknown> {
+  if (!UUID.test(jobId)) throw new Error('Invalid inference transfer identifier');
+  const { base, token } = privateMlEndpoint(mlBaseUrl, secret);
+  const url = new URL(`/internal/jobs/${jobId}/inference-traces/live`, base);
+  url.searchParams.set('step', query.step);
+  url.searchParams.set('offset', String(query.offset));
+  url.searchParams.set('limit', String(query.limit));
+  if (query.index !== null) url.searchParams.set('index', String(query.index));
+  return readPrivateJson(url, token, query.limit, fetchImpl);
+}
+
+/** GET private JSON with the transfer token and a limit on its size. */
+async function readPrivateJson(
+  url: URL,
+  token: string,
+  limit: number,
+  fetchImpl: typeof fetch,
+): Promise<unknown> {
   const response = await fetchImpl(url.toString(), {
     method: 'GET',
     headers: {

@@ -1,5 +1,5 @@
 /** Annotations a model is still making, in the shape the editor shows. */
-import { readResultEvents } from '../annotations/analysis';
+import { readResultEventsWithIndexes } from '../annotations/analysis';
 import { eventsFromXml, timeAnalysisEvents } from '../annotations/legacy';
 import type { Annotation, AnnotationLayer } from '../annotations/types';
 import type { SessionEvent } from '../session-content';
@@ -16,6 +16,8 @@ export interface LiveJob {
 export interface LiveTimeline {
   layer: AnnotationLayer;
   annotations: Annotation[];
+  /** For each annotation where its model requests are, if the result says so. */
+  requests: Map<string, { jobId: string; eventIndex: number }>;
   /** False once the job failed: what it made is still shown, but never saved. */
   running: boolean;
 }
@@ -26,10 +28,11 @@ const TITLES: Record<string, string> = { running: 'AI, running', paused: 'AI, pa
 /** Live timelines exist only in this browser: nothing in them can be edited or saved. */
 export const isLiveId = (id: string | null | undefined): boolean => id?.startsWith(PREFIX) ?? false;
 
-function readLines(lines: string[]): SessionEvent[] {
+function readLines(lines: string[]): { event: SessionEvent; index: number | null }[] {
   return lines.flatMap((line) => {
     try {
-      return readResultEvents([line]);
+      const { events, eventIndexes } = readResultEventsWithIndexes([line]);
+      return events.map((event, position) => ({ event, index: eventIndexes[position] }));
     } catch {
       return [];
     }
@@ -43,7 +46,8 @@ const linesOf = (job: LiveJob): string[] => (job.status === 'completed' ? job.re
 export function liveTimelines(jobs: LiveJob[], durationMs: number): LiveTimeline[] {
   return jobs.flatMap((job) => {
     const title = TITLES[job.status];
-    const events = title ? readLines(linesOf(job)) : [];
+    const lines = title ? readLines(linesOf(job)) : [];
+    const events = lines.map(({ event }) => event);
     if (events.length === 0) return [];
     const layerId = `${PREFIX}${job.id}`;
     // The next event is not known yet, so the last one ends with its own content.
@@ -66,7 +70,8 @@ export function liveTimelines(jobs: LiveJob[], durationMs: number): LiveTimeline
       version: 0,
       createdAt: '',
     }));
-    return [{ layer: { id: layerId, title, position: Number.MAX_SAFE_INTEGER }, annotations, running: job.status !== 'failed' }];
+    const requests = new Map(lines.flatMap(({ index }, position) => (index === null ? [] : [[annotations[position].id, { jobId: job.id, eventIndex: index }] as const])));
+    return [{ layer: { id: layerId, title, position: Number.MAX_SAFE_INTEGER }, annotations, requests, running: job.status !== 'failed' }];
   });
 }
 

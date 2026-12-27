@@ -83,7 +83,7 @@ function dateText(value: string | Date | null): string | null {
   return value instanceof Date ? value.toISOString() : value;
 }
 
-function presentTrace(t: TraceRow) {
+export function presentTrace(t: TraceRow) {
   return {
     id: t.id,
     requestGroupId: t.request_group_id,
