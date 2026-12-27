@@ -10,27 +10,42 @@ The recording is already split into segments. Write a label for the one segment 
 - Write short, action-oriented summaries. Do not write "user", "they", "typed" or "enters a command".
 
 ### DEPTH
-- 0: the normal case. The segment stays on the same level. What a program says, and an input that is finished by itself, are 0.
-- -1: the input opens something that stays open, such as an editor, an ssh session or a virtual environment.
-- 1: the input closes what was opened, such as leaving the editor. Never use 1 if `<curr_depth>` is 0.
+"depth" says what this segment changes, not where it is. `<still_open>` names what is open now. Use it to understand which program the person talks to.
+- 0: the normal case. Nothing is opened or closed. What a program says is always 0. An input that only shows, calculates, copies or deletes something is 0, also while something else is open.
+- -1: after this input, another program waits for the next inputs of the person, such as an editor, an ssh session, a database console or a calculator.
+- 1: this input closes the program in `<still_open>`. Never use 1 if `<still_open>` is "nothing".
 
 ### OUTPUT FORMAT
 Answer with exactly one JSON object and nothing else:
 {"input": "<what the person entered, or empty>", "annotation": "<summary, at most {WORDS} words>", "depth": <-1, 0 or 1>}
 
 ### EXAMPLES
+<still_open>nothing</still_open>
 Segment: <system_output>demo@faiserver:~$ </system_output>
 Answer: {"input": "", "annotation": "Wait for the next command at the shell prompt", "depth": 0}
 
+<still_open>nothing</still_open>
 Segment: <user_input>d</user_input><system_output>d</system_output><user_input>f</user_input><system_output>f</system_output><user_input>
 </user_input><system_output>
 </system_output>
 Answer: {"input": "df", "annotation": "Check free disk space", "depth": 0}
 
+<still_open>nothing</still_open>
 Segment: <system_output>/dev/sda1  41G  12G  27G  31% /</system_output>
 Answer: {"input": "", "annotation": "Show disk usage: 31% of the main disk is used", "depth": 0}
 
+<still_open>nothing</still_open>
 Segment: <user_input>v</user_input><system_output>v</system_output><user_input>i</user_input><system_output>i</system_output><user_input> </user_input><system_output> </system_output><user_input>a</user_input><system_output>a</system_output><user_input>
 </user_input><system_output>
 </system_output>
 Answer: {"input": "vi a", "annotation": "Open the file a in the vi editor", "depth": -1}
+
+<still_open>Open the file a in the vi editor</still_open>
+Segment: <system_output>"a" 3 lines, 41 bytes</system_output>
+Answer: {"input": "", "annotation": "Show the opened file a: 3 lines", "depth": 0}
+
+<still_open>Open the file a in the vi editor</still_open>
+Segment: <user_input>:</user_input><system_output>:</system_output><user_input>q</user_input><system_output>q</system_output><user_input>
+</user_input><system_output>
+</system_output>
+Answer: {"input": ":q", "annotation": "Close the vi editor", "depth": 1}

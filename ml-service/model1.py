@@ -181,6 +181,17 @@ def compute_curr_depth_upto(events: List[Event], idx: int) -> int:
     return curr
 
 
+def still_open(events: List[Event], idx: int) -> str:
+    """The summaries of what was opened and not yet closed before events[idx]."""
+    opened: List[str] = []
+    for event in events[:idx]:
+        if event.depth_xml == -1:
+            opened.append(event.summary_xml or "unknown")
+        elif event.depth_xml and event.depth_xml > 0:
+            del opened[-event.depth_xml:]
+    return " > ".join(opened) or "nothing"
+
+
 def make_flush_package(events: List[Event], upto_idx: int, K: int = 1, neighbor_budget_tokens: int = 0) -> Dict:
     """Targets plus a sliding window of earlier annotations.
 
@@ -207,11 +218,16 @@ def make_flush_package(events: List[Event], upto_idx: int, K: int = 1, neighbor_
         "neighbor_info": neighbor_info,
         "target_events": target_events,
         "currDepth": compute_curr_depth_upto(events, target_idxs[0]),
+        "stillOpen": still_open(events, target_idxs[0]),
     }
 
 
-def build_inputs(pkg: dict) -> str:
-    """The <inputs> block: earlier answers, the depth, and the event to annotate."""
+def build_inputs(pkg: dict, depth_in_words: bool = False) -> str:
+    """The <inputs> block: earlier answers, the depth, and the event to annotate.
+
+    General models tend to copy a number for the current depth into their
+    answer; `depth_in_words` names what is still open instead.
+    """
     MAX_CHARS = 3000
     truncated_targets = []
 
@@ -234,8 +250,12 @@ def build_inputs(pkg: dict) -> str:
         if neighbor_lines else ""
     )
 
+    depth = (
+        f"<still_open>{pkg['stillOpen']}</still_open>" if depth_in_words
+        else f"<curr_depth>{pkg.get('currDepth', 0)}</curr_depth>"
+    )
     return f"""<inputs>{neighbors_block}
-  <curr_depth>{pkg.get("currDepth", 0)}</curr_depth>
+  {depth}
   <target_events>\n{targets_xml}\n  </target_events>
 </inputs>"""
 
@@ -296,7 +316,7 @@ DEPTH SEMANTICS:
 def instruction_for(step: StepConfig, pkg: dict, thinking: bool) -> str:
     """The prompt of the job's style."""
     if step.prompt_style == "conversation":
-        return build_label_prompt(build_inputs(pkg), step.summary_word_limit)
+        return build_label_prompt(build_inputs(pkg, depth_in_words=True), step.summary_word_limit)
     return build_instruction(pkg, step.summary_word_limit, thinking)
 
 
