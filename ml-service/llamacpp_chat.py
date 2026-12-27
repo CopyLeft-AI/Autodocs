@@ -75,7 +75,9 @@ async def chat_completion(
         "temperature": 0.0,
         # llama.cpp counts thinking and answer against the same limit.
         "max_tokens": step.output_tokens,
-        "repeat_penalty": 1.2 if stream else 1.0,
+        # A penalty also hits what stands in the prompt, so the model may not
+        # repeat the very keys and numbers it has to copy ("22" became "12").
+        "repeat_penalty": 1.2 if stream and step.prompt_style == "trained" else 1.0,
     }
 
     payload["chat_template_kwargs"] = {"enable_thinking": step.allow_thinking}
