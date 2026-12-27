@@ -5,6 +5,7 @@ import { IconArrowDown, IconArrowUp, IconArrowsHorizontal, IconMinus, IconPencil
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { MdiIcon } from '@/app/components/MdiIcon';
 import { provenanceLabel, provenanceOf, type Annotation, type AnnotationLayer } from '@/app/lib/annotations/types';
+import { isLiveId } from '@/app/lib/editor/live';
 import { clamp, constrainViewport, fitViewport, follow, formatTime, pixelToTime, rulerTicks, stackLanes, timeToPixel, zoomAt, type Viewport } from '@/app/lib/editor/timeline';
 import { PROVENANCE_STYLES } from './provenance';
 
@@ -59,6 +60,8 @@ export function Timeline(properties: TimelineProps) {
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const track = useRef<HTMLDivElement>(null);
+  // The timelines of running models come last and cannot be changed.
+  const stored = layers.filter((layer) => !isLiveId(layer.id)).length;
   const drag = useRef<Drag | null>(null);
   const current = view ?? fitViewport(durationMs, width);
   const latest = useRef({ current, durationMs, width });
@@ -214,12 +217,12 @@ export function Timeline(properties: TimelineProps) {
                 ) : (
                   <button type="button" title={layer.title} onClick={() => properties.onActivateLayer(layer.id)} className="min-w-0 flex-1 truncate text-left text-xs">{layer.title}</button>
                 )}
-                {!readOnly && !renaming && confirming !== layer.id && (
+                {!readOnly && !isLiveId(layer.id) && !renaming && confirming !== layer.id && (
                   <span className="hidden group-focus-within:flex group-hover:flex">
                     <button type="button" className={iconButton} aria-label={`Rename ${layer.title}`} title="Rename" onClick={() => setRenaming({ id: layer.id, title: layer.title })}><IconPencil size={13} /></button>
                     <button type="button" className={iconButton} aria-label={`Move ${layer.title} up`} title="Move up" disabled={index === 0} onClick={() => properties.onMoveLayer(layer, index - 1)}><IconArrowUp size={13} /></button>
-                    <button type="button" className={iconButton} aria-label={`Move ${layer.title} down`} title="Move down" disabled={index === layers.length - 1} onClick={() => properties.onMoveLayer(layer, index + 1)}><IconArrowDown size={13} /></button>
-                    <button type="button" className={iconButton} aria-label={`Delete ${layer.title}`} title="Delete timeline and its annotations" disabled={layers.length === 1} onClick={() => setConfirming(layer.id)}><IconTrash size={13} /></button>
+                    <button type="button" className={iconButton} aria-label={`Move ${layer.title} down`} title="Move down" disabled={index === stored - 1} onClick={() => properties.onMoveLayer(layer, index + 1)}><IconArrowDown size={13} /></button>
+                    <button type="button" className={iconButton} aria-label={`Delete ${layer.title}`} title="Delete timeline and its annotations" disabled={stored === 1} onClick={() => setConfirming(layer.id)}><IconTrash size={13} /></button>
                   </span>
                 )}
               </div>
@@ -258,7 +261,7 @@ export function Timeline(properties: TimelineProps) {
                       onPointerDown={(event) => {
                         if (mode !== 'cursor') return;
                         properties.onSelect(annotation);
-                        if (readOnly) event.stopPropagation(); else begin(event, 'move', annotation);
+                        if (readOnly || isLiveId(annotation.id)) event.stopPropagation(); else begin(event, 'move', annotation);
                       }}
                       className={`absolute flex items-center overflow-hidden rounded border text-[11px] ${style.block} ${selected ? 'z-10 ring-2 ring-white' : ''}`}
                       style={{ left, width: blockWidth, top: lanes.get(annotation.id)! * LANE_HEIGHT + 4, height: LANE_HEIGHT - 4 }}>
@@ -266,7 +269,7 @@ export function Timeline(properties: TimelineProps) {
                         <style.icon size={12} className={`shrink-0 ${style.text}`} />
                         <span className="truncate">{annotation.text}</span>
                       </span>
-                      {!readOnly && mode === 'cursor' && (['start', 'end'] as const).map((edge) => (
+                      {!readOnly && !isLiveId(annotation.id) && mode === 'cursor' && (['start', 'end'] as const).map((edge) => (
                         <span key={edge} onPointerDown={(event) => { properties.onSelect(annotation); begin(event, edge, annotation); }}
                           className={`absolute inset-y-0 w-1.5 cursor-ew-resize hover:bg-white/60 ${edge === 'start' ? 'left-0' : 'right-0'}`} />
                       ))}
