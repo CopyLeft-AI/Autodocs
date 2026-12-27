@@ -20,6 +20,7 @@ from cloudtemple import chat_completion
 from llamacpp_chat import chat_completion as llama_chat_completion
 from inference_retry import InferenceTarget, inference_target
 from inference_retry import IncompleteInferenceResponse, run_inference, subject
+from conversation import build_label_prompt
 from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from config import StepConfig, load_config
 from context_window import estimate_tokens, history_budget, newest_that_fit
@@ -152,11 +153,15 @@ class Event:
     xml: str
     depth_xml: Optional[int] = None
     summary_xml: Optional[str] = None
+    # What the model reads instead of `xml`: the same lines without control codes.
+    prompt_xml: Optional[str] = None
 
 
 def load_events(xml_path: str) -> List[Event]:
-    tree = etree.parse(xml_path)
-    root = tree.getroot()
+    return events_of(etree.parse(xml_path).getroot())
+
+
+def events_of(root) -> List[Event]:
     return [
         Event(idx=i, xml=etree.tostring(ev_el, encoding="unicode"))
         for i, ev_el in enumerate(root.xpath("//event"))
@@ -195,7 +200,7 @@ def make_flush_package(events: List[Event], upto_idx: int, K: int = 1, neighbor_
         [f"- id={i} depth={get_dep(i)}  summary={get_sum(i)}" for i in neighbor_idxs],
         neighbor_budget_tokens,
     )
-    target_events = [events[i].xml for i in target_idxs if 0 <= i < len(events)]
+    target_events = [events[i].prompt_xml or events[i].xml for i in target_idxs if 0 <= i < len(events)]
 
     return {
         "target_idxs": target_idxs,
@@ -205,7 +210,8 @@ def make_flush_package(events: List[Event], upto_idx: int, K: int = 1, neighbor_
     }
 
 
-def build_instruction(pkg: dict, summary_word_limit: int = 50, thinking: bool = True) -> str:
+def build_inputs(pkg: dict) -> str:
+    """The <inputs> block: earlier answers, the depth, and the event to annotate."""
     MAX_CHARS = 3000
     truncated_targets = []
 
@@ -228,6 +234,13 @@ def build_instruction(pkg: dict, summary_word_limit: int = 50, thinking: bool = 
         if neighbor_lines else ""
     )
 
+    return f"""<inputs>{neighbors_block}
+  <curr_depth>{pkg.get("currDepth", 0)}</curr_depth>
+  <target_events>\n{targets_xml}\n  </target_events>
+</inputs>"""
+
+
+def build_instruction(pkg: dict, summary_word_limit: int = 50, thinking: bool = True) -> str:
     common_start = (
         COMMON_PREFIX + "\n\n"
         if shared_terminal_prefix_enabled()
@@ -277,10 +290,14 @@ DEPTH SEMANTICS:
 {FEWSHOTS_BLOCK}
 </examples>
 
-<inputs>{neighbors_block}
-  <curr_depth>{pkg.get("currDepth", 0)}</curr_depth>
-  <target_events>\n{targets_xml}\n  </target_events>
-</inputs>"""
+{build_inputs(pkg)}"""
+
+
+def instruction_for(step: StepConfig, pkg: dict, thinking: bool) -> str:
+    """The prompt of the job's style."""
+    if step.prompt_style == "conversation":
+        return build_label_prompt(build_inputs(pkg), step.summary_word_limit)
+    return build_instruction(pkg, step.summary_word_limit, thinking)
 
 
 def parse_depth_summary_pairs(text: str) -> List[Tuple[int, str]]:
@@ -392,11 +409,11 @@ async def annotate_one(
     # The prompt itself asks for <think>, so it must follow the job's choice too.
     # Other backends have no such switch yet and keep their prompt.
     thinking = step.allow_thinking or step.backend != "llamacpp"
-    base_tokens = estimate_tokens(build_instruction(make_flush_package(events, upto), step.summary_word_limit, thinking))
+    base_tokens = estimate_tokens(instruction_for(step, make_flush_package(events, upto), thinking))
     budget = history_budget(base_tokens, step.output_tokens)
     for attempt_budget in dict.fromkeys([budget, budget // 2, budget // 5, 0]):
         pkg = make_flush_package(events, upto, neighbor_budget_tokens=attempt_budget)
-        instr = build_instruction(pkg, step.summary_word_limit, thinking)
+        instr = instruction_for(step, pkg, thinking)
         try:
             token = subject.set(f"event {upto + 1} · context budget {attempt_budget} tokens")
             target_token = inference_target.set(

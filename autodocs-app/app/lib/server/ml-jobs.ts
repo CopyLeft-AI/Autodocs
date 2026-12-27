@@ -145,10 +145,10 @@ export interface MlConfig {
   steps: { boundaries: MlConfigStep; annotate: MlConfigStep };
   processing: {
     stored: Record<string, string | number | undefined>;
-    effective: { remoteApiConcurrency: number; maxConcurrentJobs: number; inferenceLocation: string };
+    effective: { remoteApiConcurrency: number; maxConcurrentJobs: number; inferenceLocation: string; promptStyle: string };
   };
   schema: {
-    backends: string[]; chatBackends: string[]; reasoningEfforts: string[]; locations: string[];
+    backends: string[]; chatBackends: string[]; reasoningEfforts: string[]; locations: string[]; promptStyles: string[];
     limits: Record<string, { min: number; max: number }>;
   };
 }

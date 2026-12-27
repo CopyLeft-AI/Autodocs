@@ -11,6 +11,11 @@ const STEP_TITLES: Record<StepId, { title: string; help: string }> = {
   annotate: { title: 'Event summaries', help: 'Writes the depth and summary of every event.' },
 };
 
+const PROMPT_STYLE_LABELS: Record<string, string> = {
+  trained: 'Key by key (trained Model 0)',
+  conversation: 'As a conversation (general model)',
+};
+
 const BACKEND_LABELS: Record<string, string> = {
   ollama: 'Ollama',
   llamacpp: 'llama.cpp server',
@@ -38,6 +43,7 @@ interface ProcessingDraft {
   remoteApiConcurrency: string;
   maxConcurrentJobs: string;
   inferenceLocation: string;
+  promptStyle: string;
 }
 
 const NUMBER_FIELDS = ['timeoutSeconds', 'maxTokens', 'numThread', 'requestRetries', 'summaryWordLimit'] as const;
@@ -55,7 +61,7 @@ function toStepDraft(step: MlConfigStep): StepDraft {
 
 function toProcessingDraft(config: MlConfig): ProcessingDraft {
   const stored = (name: string): string => (config.processing.stored[name] === undefined ? '' : String(config.processing.stored[name]));
-  return { remoteApiConcurrency: stored('remoteApiConcurrency'), maxConcurrentJobs: stored('maxConcurrentJobs'), inferenceLocation: stored('inferenceLocation') };
+  return { remoteApiConcurrency: stored('remoteApiConcurrency'), maxConcurrentJobs: stored('maxConcurrentJobs'), inferenceLocation: stored('inferenceLocation'), promptStyle: stored('promptStyle') };
 }
 
 /** Build the update body: empty fields become null (reset to default); the API key is sent only when changed. */
@@ -75,6 +81,7 @@ export function buildUpdate(steps: Record<StepId, StepDraft>, processing: Proces
       remoteApiConcurrency: asNumber(processing.remoteApiConcurrency),
       maxConcurrentJobs: asNumber(processing.maxConcurrentJobs),
       inferenceLocation: processing.inferenceLocation === '' ? null : processing.inferenceLocation,
+      promptStyle: processing.promptStyle === '' ? null : processing.promptStyle,
     },
   };
 }
@@ -263,6 +270,12 @@ export function InferenceSettingsCard({ canEdit }: { canEdit: boolean }) {
                     <select id="processing-inferenceLocation" className={inputClass} value={processing.inferenceLocation} onChange={(event) => setProcessing({ ...processing, inferenceLocation: event.target.value })}>
                       <option value="">Default ({config.processing.effective.inferenceLocation})</option>
                       {config.schema.locations.map((name) => <option key={name} value={name}>{name}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="How models read recordings" htmlFor="processing-promptStyle" hint="Key by key asks about every key press and fits the trained Model 0. As a conversation asks about many lines at once and fits general models.">
+                    <select id="processing-promptStyle" className={inputClass} value={processing.promptStyle} onChange={(event) => setProcessing({ ...processing, promptStyle: event.target.value })}>
+                      <option value="">Default ({PROMPT_STYLE_LABELS[config.processing.effective.promptStyle] ?? config.processing.effective.promptStyle})</option>
+                      {config.schema.promptStyles.map((name) => <option key={name} value={name}>{PROMPT_STYLE_LABELS[name] ?? name}</option>)}
                     </select>
                   </Field>
                 </div>

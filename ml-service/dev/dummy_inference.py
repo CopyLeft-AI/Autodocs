@@ -5,7 +5,7 @@ is needed:
 
   llama.cpp   POST /completions, POST /chat/completions (streamed)
   Ollama      POST /api/generate, POST /api/chat
-  OpenAI      POST /v1/chat/completions (not streamed; Bearer key is recorded, not checked)
+  OpenAI      POST /v1/chat/completions (streamed on request; Bearer key is recorded, not checked)
 
 Answers are deterministic and cheap: model 0 says "new" when a command starts
 (a user_input directly after system_output), model 1 returns a short canned
@@ -35,6 +35,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 app = FastAPI(title="autodocs-dummy-inference")
+SPLIT_TASK = "### YOUR TASK: SPLIT THE RECORDING"
 stats = {"requests": 0, "inFlight": 0, "maxInFlight": 0, "model0": 0, "model1": 0, "models": {}, "lastAuthorization": None}
 
 
@@ -70,12 +71,38 @@ def model0_answer(prompt: str) -> str:
     return "new" if target_chunk.startswith("<user_input") and follows_output else "old"
 
 
+def split_answer(prompt: str) -> str:
+    """Prompt style "conversation": name every segment of the recording."""
+    recording = prompt.rpartition("### RECORDING, line ")[2]
+    segments, typing, previous = [], False, ""
+    for kind, line, text in re.findall(r'<(user_input|system_output) line="(\d+)">(.*?)</\1>', recording, re.S):
+        if kind == "user_input":
+            if text == "\n":
+                typing = False
+            elif not typing:
+                typing = True
+                segments.append((line, "the person enters something", text))
+        elif previous != "user_input" and text.strip():
+            segments.append((line, "a program says something", text.split("\n")[0]))
+        previous = kind
+    return "\n".join(f'{words}: "{text}" on line {line}' for line, words, text in segments)
+
+
 def model1_answer(prompt: str) -> str:
     """Canned annotation naming the target event, in the format model 1 must use."""
     match = re.search(r'<target id="(\d+)">', prompt)
     index = int(match.group(1)) if match else 0
     depth = -1 if index == 0 else 0
     return f'<think>Dummy reasoning for event {index}.</think>\n{json.dumps({"annotation": f"Dummy summary of event {index}", "depth": depth})}'
+
+
+def streamed(text: str) -> StreamingResponse:
+    def stream():
+        yield f"data: {json.dumps({'choices': [{'delta': {'content': text}}]})}\n\n"
+        yield f"data: {json.dumps({'choices': [{'delta': {}, 'finish_reason': 'stop'}]})}\n\n"
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(stream(), media_type="text/event-stream")
 
 
 @app.get("/stats")
@@ -100,28 +127,29 @@ async def llamacpp_completions(request: Request):
 @app.post("/chat/completions")
 async def llamacpp_chat(request: Request):
     body = await request.json()
+    prompt = body["messages"][-1]["content"]
+    if SPLIT_TASK in prompt:
+        async with tracked("model0"):
+            stats["models"][body["model"]] = stats["models"].get(body["model"], 0) + 1
+            return {"choices": [{"finish_reason": "stop", "message": {"content": split_answer(prompt)}}]}
     async with tracked("model1"):
         stats["models"][body["model"]] = stats["models"].get(body["model"], 0) + 1
-        text = model1_answer(body["messages"][-1]["content"])
-
-    def stream():
-        yield f"data: {json.dumps({'choices': [{'delta': {'content': text}}]})}\n\n"
-        yield f"data: {json.dumps({'choices': [{'delta': {}, 'finish_reason': 'stop'}]})}\n\n"
-        yield "data: [DONE]\n\n"
-
-    return StreamingResponse(stream(), media_type="text/event-stream")
+        text = model1_answer(prompt)
+    return streamed(text)
 
 
 @app.post("/v1/chat/completions")
 async def openai_chat(request: Request):
-    """OpenAI wire format; tells the two steps apart by their prompts."""
+    """OpenAI wire format, also used by llama.cpp; tells the two steps apart by their prompts."""
     body = await request.json()
     prompt = body["messages"][-1]["content"]
     stats["lastAuthorization"] = request.headers.get("authorization")
-    is_summary = "<task>" in prompt and "<target id=" in prompt
+    is_summary = "<target id=" in prompt
     async with tracked("model1" if is_summary else "model0"):
         stats["models"][body["model"]] = stats["models"].get(body["model"], 0) + 1
-        text = model1_answer(prompt) if is_summary else model0_answer(prompt)
+        text = model1_answer(prompt) if is_summary else split_answer(prompt) if SPLIT_TASK in prompt else model0_answer(prompt)
+    if body.get("stream"):
+        return streamed(text)
     return {"choices": [{"finish_reason": "stop", "message": {"content": text}}]}
 
 

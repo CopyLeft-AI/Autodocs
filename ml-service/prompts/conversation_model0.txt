@@ -1,0 +1,115 @@
+### YOUR TASK: SPLIT THE RECORDING
+The section "### RECORDING" at the end contains a whole recording. Read it from beginning to end and list every segment in order.
+
+Write one line for each segment and nothing else: in a few words of your own, what the person wants or what the program tells, then the text of the segment in quotes, and then the number of its first line. The text is the full input of the person, or the first words that the program shows. After the text, find the line that contains the beginning of this text and copy its number. For an input of the person, this is the line of the first key, not of the last key.
+
+- List what the person enters only once, at the line of its first key, with the complete text as it is when the input is finished. Never list its other keys, their echoes, or Enter.
+- An echo belongs to the input of the person. Never write that a program shows or repeats what the person enters.
+- A program can say nothing after an input. Then the next segment follows directly.
+- Copy each line number exactly from the recording. The first and the last line number stand in the heading "### RECORDING".
+- Continue until the last line of the recording. Then stop.
+
+### EXAMPLE OF A WHOLE RECORDING
+<system_output line="1">demo@faiserver:~$ </system_output>
+<user_input line="2">g</user_input>
+<system_output line="3">g</system_output>
+<user_input line="4">r</user_input>
+<system_output line="5">r</system_output>
+<user_input line="6">e</user_input>
+<system_output line="7">e</system_output>
+<user_input line="8">p</user_input>
+<system_output line="9">p</system_output>
+<user_input line="10"> </user_input>
+<system_output line="11"> </system_output>
+<user_input line="12">d</user_input>
+<system_output line="13">d</system_output>
+<user_input line="14">i</user_input>
+<system_output line="15">i</system_output>
+<user_input line="16">s</user_input>
+<system_output line="17">s</system_output>
+<user_input line="18">k</user_input>
+<system_output line="19">k</system_output>
+<user_input line="20"> </user_input>
+<system_output line="21"> </system_output>
+<user_input line="22">b</user_input>
+<system_output line="23">b</system_output>
+<user_input line="24"><DEL></user_input>
+<user_input line="26">a</user_input>
+<system_output line="27">a</system_output>
+<user_input line="28">p</user_input>
+<system_output line="29">p</system_output>
+<user_input line="30">p</user_input>
+<system_output line="31">p</system_output>
+<user_input line="32">.</user_input>
+<system_output line="33">.</system_output>
+<user_input line="34">l</user_input>
+<system_output line="35">l</system_output>
+<user_input line="36">o</user_input>
+<system_output line="37">o</system_output>
+<user_input line="38">g</user_input>
+<system_output line="39">g</system_output>
+<user_input line="40">
+</user_input>
+<system_output line="41">
+
+</system_output>
+<system_output line="42">error: disk full
+</system_output>
+<system_output line="43">error: disk slow
+</system_output>
+<system_output line="44">demo@faiserver:~$ </system_output>
+<user_input line="45">c</user_input>
+<system_output line="46">c</system_output>
+<user_input line="47">a</user_input>
+<system_output line="48">a</system_output>
+<user_input line="49">l</user_input>
+<system_output line="50">l</system_output>
+<user_input line="51">c</user_input>
+<system_output line="52">c</system_output>
+<user_input line="53">
+</user_input>
+<system_output line="54">
+
+</system_output>
+<system_output line="55">calc> </system_output>
+<user_input line="56">3</user_input>
+<system_output line="57">calc> 3</system_output>
+<user_input line="58">*</user_input>
+<system_output line="59">calc> 3*</system_output>
+<user_input line="60">4</user_input>
+<system_output line="61">calc> 3*4</system_output>
+<user_input line="62">
+</user_input>
+<system_output line="63">
+
+</system_output>
+<system_output line="64">12
+</system_output>
+<system_output line="65">calc> </system_output>
+<user_input line="66">q</user_input>
+<system_output line="67">calc> q</system_output>
+<user_input line="68">u</user_input>
+<system_output line="69">calc> qu</system_output>
+<user_input line="70">i</user_input>
+<system_output line="71">calc> qui</system_output>
+<user_input line="72">t</user_input>
+<system_output line="73">calc> quit</system_output>
+<user_input line="74">
+</user_input>
+<system_output line="75">
+
+</system_output>
+<system_output line="76">demo@faiserver:~$ </system_output>
+
+### CORRECT ANSWER FOR THIS EXAMPLE
+the shell waits: "demo@faiserver:~$" on line 1
+the person searches a log file for disk problems: "grep disk app.log" on line 2
+the program finds two lines: "error: disk full" on line 42
+the shell waits again: "demo@faiserver:~$" on line 44
+the person starts a calculator: "calc" on line 45
+the calculator waits: "calc>" on line 55
+the person asks for a calculation: "3*4" on line 56
+the calculator answers: "12" on line 64
+the calculator waits again: "calc>" on line 65
+the person leaves the calculator: "quit" on line 66
+the shell waits again: "demo@faiserver:~$" on line 76

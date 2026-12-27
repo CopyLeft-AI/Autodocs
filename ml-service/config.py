@@ -15,7 +15,7 @@ import json
 import os
 import tempfile
 import threading
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -26,6 +26,10 @@ CHAT_BACKENDS = ("openai", "cloudtemple")
 STEP_IDS = ("boundaries", "annotate")
 REASONING_EFFORTS = ("low", "medium", "high")
 LOCATIONS = ("auto", "local", "remote")
+# How both models are asked. "trained" judges every key press on its own, with
+# the prompt the fine-tuned Model 0 was trained on. "conversation" lets a
+# general model read many lines at once (see conversation.py).
+PROMPT_STYLES = ("trained", "conversation")
 # Default for the most thinking tokens one llama.cpp request may use, on top of
 # max_tokens. Small enough for a 6144-token context and a slow server.
 THINKING_TOKENS = {"boundaries": 500, "annotate": 800}
@@ -61,6 +65,7 @@ class StepConfig:
     summary_word_limit: int = 50
     allow_thinking: bool = False
     thinking_tokens: int | None = None
+    prompt_style: str = "trained"
 
     @property
     def is_chat(self) -> bool:
@@ -87,6 +92,7 @@ class ServiceConfig:
     remote_api_concurrency: int
     max_concurrent_jobs: int
     inference_location: str
+    prompt_style: str = "trained"
 
 
 # Field metadata shared by validation, the API schema and the UI.
@@ -110,8 +116,9 @@ PROCESSING_FIELDS: dict[str, tuple[str, float | None, float | None]] = {
     "remoteApiConcurrency": ("integer", 1, 32),
     "maxConcurrentJobs": ("integer", 1, 16),
     "inferenceLocation": ("choice", None, None),
+    "promptStyle": ("choice", None, None),
 }
-CHOICES = {"backend": BACKENDS, "reasoningEffort": REASONING_EFFORTS, "inferenceLocation": LOCATIONS}
+CHOICES = {"backend": BACKENDS, "reasoningEffort": REASONING_EFFORTS, "inferenceLocation": LOCATIONS, "promptStyle": PROMPT_STYLES}
 
 _lock = threading.Lock()
 
@@ -266,11 +273,15 @@ def resolve(stored: dict[str, Any]) -> ServiceConfig:
         value = processing.get(name)
         return fallback if value is None or value == "" else value
 
+    prompt_style = pick("promptStyle", os.getenv("AUTODOCS_PROMPT_STYLE", "").strip().lower() or "trained")
+    if prompt_style not in PROMPT_STYLES:
+        raise ConfigError(f"AUTODOCS_PROMPT_STYLE must be one of: {', '.join(PROMPT_STYLES)}.")
     return ServiceConfig(
-        steps={step: _resolve_step(step, stored["steps"][step]) for step in STEP_IDS},
+        steps={step: replace(_resolve_step(step, stored["steps"][step]), prompt_style=prompt_style) for step in STEP_IDS},
         remote_api_concurrency=int(pick("remoteApiConcurrency", _env_int("AUTODOCS_REMOTE_API_CONCURRENCY", 8))),
         max_concurrent_jobs=int(pick("maxConcurrentJobs", _env_int("AUTODOCS_MAX_CONCURRENT_JOBS", 2))),
         inference_location=pick("inferenceLocation", os.getenv("AUTODOCS_INFERENCE_LOCATION", "auto").lower()),
+        prompt_style=prompt_style,
     )
 
 
@@ -344,6 +355,7 @@ def public_view(stored: dict[str, Any]) -> dict[str, Any]:
                 "remoteApiConcurrency": resolved.remote_api_concurrency,
                 "maxConcurrentJobs": resolved.max_concurrent_jobs,
                 "inferenceLocation": resolved.inference_location,
+                "promptStyle": resolved.prompt_style,
             },
         },
         "schema": {
@@ -351,6 +363,7 @@ def public_view(stored: dict[str, Any]) -> dict[str, Any]:
             "chatBackends": list(CHAT_BACKENDS),
             "reasoningEfforts": list(REASONING_EFFORTS),
             "locations": list(LOCATIONS),
+            "promptStyles": list(PROMPT_STYLES),
             "limits": {name: {"min": low, "max": high} for name, (kind, low, high) in {**STEP_FIELDS, **PROCESSING_FIELDS}.items() if low is not None},
         },
     }
