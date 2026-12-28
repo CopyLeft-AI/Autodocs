@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   acknowledgePrivateMlTraces,
+  fetchPrivateMlLiveTraces,
   fetchPrivateMlTracePage,
   TRACE_TRANSFER_PAGE_SIZE,
 } from '../app/lib/server/recordings/ml-trace-transfer-client.ts';
@@ -307,4 +308,15 @@ test('never sends an acknowledgement to a remote host or for a bad id', async ()
     /identifier/,
   );
   assert.equal(called, false);
+});
+
+test('traces of a running job are read with the same protection', async () => {
+  const query = { step: 'annotate', index: 3, offset: 5, limit: 5 } as const;
+  await fetchPrivateMlLiveTraces(base, token, job, query, fakeJsonFetch((url, init) => {
+    assert.equal(url, `${base}/internal/jobs/${job}/inference-traces/live?step=annotate&offset=5&limit=5&index=3`);
+    assert.equal(new Headers(init?.headers).get('X-Autodocs-Trace-Token'), token);
+  }));
+  const never = asFetch(async () => { throw new Error('must not be called'); });
+  await assert.rejects(fetchPrivateMlLiveTraces('http://example.com:8500', token, job, query, never), /loopback/);
+  await assert.rejects(fetchPrivateMlLiveTraces(base, undefined, job, query, never), /not configured/);
 });

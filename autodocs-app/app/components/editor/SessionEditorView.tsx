@@ -12,6 +12,7 @@ import { Modal } from '@/app/components/Modal';
 import { UploadProgressPanel } from '@/app/components/UploadProgressPanel';
 import type { Annotation } from '@/app/lib/annotations/types';
 import { messageOf, request } from '@/app/lib/editor/api';
+import { isLiveId, layerToOpen, liveKey, liveTimelines, savedCounterpart } from '@/app/lib/editor/live';
 import { forgetSession, readResumePoint, saveResumePoint } from '@/app/lib/editor/resume';
 import { commandFor, isTypingTarget, type Command } from '@/app/lib/editor/shortcuts';
 import { annotationAt, formatTime, neighbourKeyframe, skipInactivity } from '@/app/lib/editor/timeline';
@@ -22,7 +23,7 @@ import { AnnotationForm } from './AnnotationForm';
 import { AnnotationList } from './AnnotationList';
 import { EventContent } from './EventContent';
 import { HistoryList } from './HistoryList';
-import { LiveAnnotations } from './LiveAnnotations';
+import { LiveAnnotationDetails, LiveAnnotations } from './LiveAnnotations';
 import { ProvenanceLegend } from './ProvenanceBadge';
 import { ShareDialog } from './ShareDialog';
 import { TerminalView } from './TerminalView';
@@ -66,7 +67,6 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
   const { timeMs, seek, pause, play } = playback;
 
   const [chosenLayerId, setLayerId] = useState<string | null>(null);
-  const layerId = layers.some((layer) => layer.id === chosenLayerId) ? chosenLayerId : layers[0]?.id ?? null;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rangeA, setRangeA] = useState<number | null>(null);
   const [rangeB, setRangeB] = useState<number | null>(null);
@@ -83,8 +83,35 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
   const textReference = useRef<HTMLTextAreaElement>(null);
   const focusNewText = useRef<string | null>(null);
 
-  const selected = session.annotations.find((annotation) => annotation.id === selectedId) ?? null;
-  const layerAnnotations = useMemo(() => session.annotations.filter((annotation) => annotation.layerId === layerId), [session.annotations, layerId]);
+  /** Jobs whose saved timeline has been read, so the live one is no longer needed. */
+  const [savedJobs, setSavedJobs] = useState<string[]>([]);
+  const jobs = useAnalysisJobs({
+    sessionId: session.id,
+    onJobSaved: (jobId) => void editor.reload().then(() => setSavedJobs((current) => [...current, jobId])).catch(() => undefined),
+  });
+  const ownJobs = jobs.jobs.filter((job) => job.sessionId === session.id);
+
+  // What a running model has made so far is one more timeline, everywhere in the editor.
+  const liveJobs = ownJobs.filter((job) => !savedJobs.includes(job.id));
+  const live = useMemo(
+    () => liveTimelines(liveJobs, durationMs),
+    // The jobs are new objects after every poll; the key says whether anything changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [liveKey(liveJobs), durationMs],
+  );
+  const shownLayers = useMemo(() => [...layers, ...live.map((timeline) => timeline.layer)], [layers, live]);
+  const shownAnnotations = useMemo(() => [...session.annotations, ...live.flatMap((timeline) => timeline.annotations)], [session.annotations, live]);
+  const layerId = shownLayers.some((layer) => layer.id === chosenLayerId) ? chosenLayerId : layerToOpen(layers, session.annotations);
+  const layerIsLive = isLiveId(layerId);
+
+  // Work goes on in the last stored timeline when a live one is open.
+  const [storedLayerId, setStoredLayerId] = useState(layerId);
+  if (!layerIsLive && layerId !== storedLayerId) setStoredLayerId(layerId);
+
+  const selected = shownAnnotations.find((annotation) => annotation.id === selectedId) ?? null;
+  const layerAnnotations = useMemo(() => shownAnnotations.filter((annotation) => annotation.layerId === layerId), [shownAnnotations, layerId]);
+  const openLive = live.find((timeline) => timeline.layer.id === layerId);
+  const liveOfSelected = live.find((timeline) => timeline.layer.id === selected?.layerId);
   const hasMarkers = rangeA !== null && rangeB !== null && rangeB > rangeA;
   // What "the selected event" means: the selected annotation, otherwise A to B.
   const range = selected ? { startMs: selected.startMs, endMs: selected.endMs } : hasMarkers ? { startMs: rangeA, endMs: rangeB } : null;
@@ -96,8 +123,24 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
     [recording, range?.startMs, range?.endMs],
   );
 
-  const jobs = useAnalysisJobs({ sessionId: session.id, onJobSaved: () => { void editor.reload().catch(() => undefined); } });
-  const ownJobs = jobs.jobs.filter((job) => job.sessionId === session.id);
+  // Show a model's work as soon as it begins, once per job and not while someone edits.
+  const newestLive = live.findLast((timeline) => timeline.running)?.layer.id ?? null;
+  const [followedLive, setFollowedLive] = useState<string | null>(null);
+  if (newestLive && newestLive !== followedLive) {
+    setFollowedLive(newestLive);
+    if (!selected) setLayerId(newestLive);
+  }
+
+  // When the result is saved it becomes a timeline of its own; stay with it.
+  const [knownLayers, setKnownLayers] = useState(layers);
+  if (knownLayers !== layers) {
+    setKnownLayers(layers);
+    const added = layers.findLast((layer) => !knownLayers.some((known) => known.id === layer.id) && session.annotations.some((annotation) => annotation.layerId === layer.id));
+    if (added && isLiveId(chosenLayerId)) {
+      setLayerId(added.id);
+      if (selectedId && isLiveId(selectedId)) setSelectedId(savedCounterpart(selectedId, session.annotations.filter((annotation) => annotation.layerId === added.id))?.id ?? null);
+    }
+  }
 
   // Continue where this browser stopped last time, once the length is known.
   const restored = useRef(false);
@@ -107,14 +150,15 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
     restored.current = true;
     const point = readResumePoint(session.id);
     if (!point) return;
-    if (point.layerId) setLayerId(point.layerId);
+    // An empty timeline is no place to continue: finished analyses are in their own.
+    if (point.layerId && session.annotations.some((annotation) => annotation.layerId === point.layerId)) setLayerId((current) => current ?? point.layerId);
     if (point.timeMs > 0 && point.timeMs < durationMs) { seek(point.timeMs); setResumedAt(point.timeMs); }
-  }, [ready, session.id, durationMs, seek]);
+  }, [ready, session.id, session.annotations, durationMs, seek]);
 
   const savedSecond = Math.floor(timeMs / 1000);
   useEffect(() => {
-    if (restored.current) saveResumePoint({ id: session.id, title: session.title }, { timeMs: savedSecond * 1000, layerId });
-  }, [session.id, session.title, savedSecond, layerId]);
+    if (restored.current) saveResumePoint({ id: session.id, title: session.title }, { timeMs: savedSecond * 1000, layerId: layerIsLive ? null : layerId });
+  }, [session.id, session.title, savedSecond, layerId, layerIsLive]);
 
   const select = useCallback((annotation: Annotation) => {
     setSelectedId(annotation.id);
@@ -127,17 +171,20 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
   const jumpTo = (annotation: Annotation) => { select(annotation); pause(); seek(focusing ? annotation.endMs : annotation.startMs); };
 
   const create = async () => {
-    if (readOnly || !layerId) return;
+    // A running model's timeline is not editable: new annotations go to a stored one.
+    const target = layers.some((layer) => layer.id === storedLayerId) ? storedLayerId : layerToOpen(layers, session.annotations);
+    if (readOnly || !target) return;
     const first = rangeA ?? 0;
     const second = rangeB ?? timeMs;
     if (first === second) { setEmptyAt(timeMs); return; }
     pause();
-    const created = await actions.createAnnotation({ layerId, startMs: Math.min(first, second), endMs: Math.max(first, second), text: '', depth: 0 });
+    const created = await actions.createAnnotation({ layerId: target, startMs: Math.min(first, second), endMs: Math.max(first, second), text: '', depth: 0 });
     if (!created) return;
     setEmptyAt(null);
     setRangeA(null);
     setRangeB(null);
     focusNewText.current = created.id;
+    setLayerId(created.layerId);
     setSelectedId(created.id);
     setTab('annotation');
   };
@@ -150,9 +197,10 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
   }, [selected, tab]);
 
   /** The selected annotation, or else the one under the playhead in the active timeline. */
-  const deletionTarget = selected ?? (layerId ? annotationAt(session.annotations, layerId, timeMs) : null);
+  const underPlayhead = layerId ? annotationAt(shownAnnotations, layerId, timeMs) : null;
+  const deletionTarget = [selected ?? underPlayhead].find((annotation) => annotation && !isLiveId(annotation.id)) ?? null;
   const removeSelected = () => {
-    if (!selected) return;
+    if (!selected || isLiveId(selected.id)) return;
     setConfirmingDelete(false);
     setSelectedId(null);
     void actions.deleteAnnotation(selected.id);
@@ -160,9 +208,9 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
 
   const toggleFocus = () => {
     if (!focusing) {
-      const target = range ?? (layerId ? annotationAt(session.annotations, layerId, timeMs) : null);
+      const target = range ?? underPlayhead;
       if (!target) return;
-      if (!range && 'id' in target) setSelectedId(target.id as string);
+      if (!range && underPlayhead) setSelectedId(underPlayhead.id);
       pause();
       if (timeMs < target.startMs || timeMs > target.endMs) seek(target.endMs);
     }
@@ -278,7 +326,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
             ? <TerminalView recording={recording} timeMs={timeMs} focus={focus} hideMuted={hideMuted} />
             : <div className="flex flex-1 items-center justify-center rounded-lg border border-border text-sm text-muted-foreground">{session.recordingSource === 'missing' ? 'No terminal recording was stored for this session.' : 'Loading the recording…'}</div>}
           <div className="flex flex-wrap items-center gap-3 text-sm">
-            <button type="button" onClick={toggleFocus} aria-pressed={focusing} disabled={!focusing && !range && !deletionTarget}
+            <button type="button" onClick={toggleFocus} aria-pressed={focusing} disabled={!focusing && !range && !underPlayhead}
               className={`${headerButton} disabled:opacity-40 ${focusing ? 'border-amber-300 bg-amber-300/15' : ''}`}><IconFocus2 size={16} /> Show only the selected event (F)</button>
             {focusing && (
               <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={hideMuted} onChange={(event) => setHideMuted(event.target.checked)} /> Hide the rest completely</label>
@@ -296,13 +344,16 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
             ))}
           </div>
           <div role="tabpanel" className="min-h-0 flex-1 overflow-auto p-3">
-            {tab === 'annotation' && (selected
+            {tab === 'annotation' && (selected && liveOfSelected
+              ? <LiveAnnotationDetails sessionId={session.id} annotation={selected} timeline={liveOfSelected} />
+              : selected
               ? <AnnotationForm sessionId={session.id} key={selected.id} annotation={selected} actions={actions} readOnly={readOnly} timeMs={timeMs} durationMs={durationMs} textReference={textReference} confirmingDelete={confirmingDelete} onAskDelete={setConfirmingDelete} onDelete={removeSelected} />
               : <div className="space-y-3 text-sm text-muted-foreground">
+                  {openLive && <LiveAnnotationDetails sessionId={session.id} annotation={openLive.annotations.at(-1)!} timeline={openLive} heading={`Newest of ${openLive.annotations.length}`} />}
                   <p>{readOnly ? 'Select an annotation on the timeline to read it.' : 'Select an annotation on the timeline, or mark a new one: A where it starts, B where it ends, then C.'}</p>
                   <ProvenanceLegend />
                 </div>)}
-            {tab === 'list' && <AnnotationList annotations={layerAnnotations} selectedId={selectedId} onSelect={jumpTo} />}
+            {tab === 'list' && <AnnotationList key={layerId} annotations={layerAnnotations} selectedId={selectedId} follow={layerIsLive} onSelect={jumpTo} />}
             {tab === 'content' && (range ? <EventContent events={events} /> : <p className="text-sm text-muted-foreground">Select an annotation or set A and B to see its terminal content.</p>)}
             {tab === 'history' && <HistoryList base={editor.base} revision={editor.revision} />}
           </div>
@@ -310,7 +361,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
       </div>
 
       <Transport playback={playback} durationMs={durationMs} rangeA={rangeA} rangeB={rangeB} readOnly={readOnly} seeking={seeking} actions={transport} />
-      <Timeline durationMs={durationMs} timeMs={timeMs} isPlaying={playback.isPlaying} layers={layers} annotations={session.annotations} activeLayerId={layerId} selectedId={selectedId}
+      <Timeline durationMs={durationMs} timeMs={timeMs} isPlaying={playback.isPlaying} layers={shownLayers} annotations={shownAnnotations} activeLayerId={layerId} selectedId={selectedId}
         rangeA={rangeA} rangeB={rangeB} readOnly={readOnly} onSeek={seek} onSelect={select}
         onRange={(startMs, endMs) => { setSelectedId(null); setRangeA(startMs); setRangeB(endMs); }}
         onActivateLayer={setLayerId}

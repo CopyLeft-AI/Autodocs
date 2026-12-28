@@ -142,6 +142,15 @@ export const SESSION_PATHS: OpenApiPaths = {
       },
     },
   },
+  '/api/terminal-session-jobs/{jobId}/inference': {
+    get: {
+      tags: [JOBS],
+      summary: 'Read the model requests of a running job',
+      description: 'Like the inference route of an annotation, for an event whose annotation is not saved yet. Only for the user who started the job. Empty once the requests have moved to the saved annotations.',
+      parameters: [pathParameter('jobId', 'The job id.'), { name: 'event', in: 'query', required: true, schema: { type: 'integer', minimum: 0 } }, { name: 'page', in: 'query', required: false, schema: { type: 'integer', minimum: 0, maximum: 999 } }, { name: 'model', in: 'query', required: false, schema: { type: 'string', enum: ['model0', 'model1'] } }],
+      responses: { '200': jsonResponse('One page of attempts, under model0 or model1.', { type: 'object' }), '400': errorResponse('Invalid job, event, page or model.'), '404': errorResponse('Job not found.'), '502': errorResponse('The requests could not be read from the analysis service.'), ...SIGNED_IN_ERRORS },
+    },
+  },
   '/api/analysis-options': {
     get: {
       tags: [JOBS],

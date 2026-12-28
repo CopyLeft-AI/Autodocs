@@ -6,13 +6,32 @@ import { formatTime, outlineLevels } from '@/app/lib/editor/timeline';
 import { ProvenanceBadge } from './ProvenanceBadge';
 
 /** The annotations of the active timeline in time order, indented by hierarchy. */
-export function AnnotationList({ annotations, selectedId, onSelect }: { annotations: Annotation[]; selectedId: string | null; onSelect: (annotation: Annotation) => void }) {
+export function AnnotationList({ annotations, selectedId, follow = false, onSelect }: {
+  annotations: Annotation[];
+  selectedId: string | null;
+  /** New annotations arrive at the end: keep it in sight unless someone scrolled away. */
+  follow?: boolean;
+  onSelect: (annotation: Annotation) => void;
+}) {
   const ordered = [...annotations].sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
   const levels = outlineLevels(ordered);
   const selected = useRef<HTMLButtonElement>(null);
   useEffect(() => { selected.current?.scrollIntoView({ block: 'nearest' }); }, [selectedId]);
 
-  if (ordered.length === 0) return <p className="text-sm text-muted-foreground">This timeline has no annotations yet.</p>;
+  const isEmpty = ordered.length === 0;
+  const end = useRef<HTMLLIElement>(null);
+  const atEnd = useRef(true);
+  useEffect(() => {
+    if (!end.current) return;
+    const observer = new IntersectionObserver(([entry]) => { atEnd.current = entry.isIntersecting; }, { rootMargin: '0px 0px 120px 0px' });
+    observer.observe(end.current);
+    return () => observer.disconnect();
+  }, [isEmpty]);
+  useEffect(() => {
+    if (follow && !selectedId && atEnd.current) end.current?.scrollIntoView({ block: 'nearest' });
+  }, [follow, selectedId, ordered.length]);
+
+  if (isEmpty) return <p className="text-sm text-muted-foreground">This timeline has no annotations yet.</p>;
 
   return (
     <ol className="space-y-1">
@@ -26,6 +45,7 @@ export function AnnotationList({ annotations, selectedId, onSelect }: { annotati
           </button>
         </li>
       ))}
+      <li ref={end} aria-hidden="true" className="h-px" />
     </ol>
   );
 }

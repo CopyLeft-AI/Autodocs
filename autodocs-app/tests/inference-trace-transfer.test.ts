@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   traceIdFor,
+  validateLiveTraces,
   validateTraceBatch,
 } from '../app/lib/server/recordings/trace-transfer-validate.ts';
 
@@ -206,4 +207,11 @@ test('reject invalid SHA-256 and oversized batches', () => {
     () => validateTraceBatch(second, job),
     /batch size/,
   );
+});
+
+test('traces of a running job are checked one by one, in any order', () => {
+  const [entry] = good().records;
+  assert.equal(validateLiveTraces({ records: [entry], has_more: true }, job).hasMore, true);
+  assert.throws(() => validateLiveTraces({ records: [entry], has_more: false }, group), /Cross-job/);
+  assert.throws(() => validateLiveTraces(good(), job), /fields/);
 });

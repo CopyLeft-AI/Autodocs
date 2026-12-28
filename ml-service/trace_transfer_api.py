@@ -10,9 +10,10 @@ import hmac
 import ipaddress
 import os
 import re
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from job_store import JobStore, TraceExportNotReady
 from private_trace_store import MAX_TRANSFER_BATCH
@@ -123,6 +124,36 @@ def build_trace_transfer_router(
         response.headers["X-Content-Type-Options"] = "nosniff"
 
         return batch
+
+    @router.get(
+        "/internal/jobs/{job_id}/inference-traces/live",
+        include_in_schema=False,
+    )
+    async def look_at_inference_traces(
+        job_id: UUID,
+        request: Request,
+        response: Response,
+        step: Literal["boundaries", "annotate"],
+        index: Annotated[int | None, Query(ge=0)] = None,
+        offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+        limit: Annotated[int, Query(ge=1, le=MAX_TRANSFER_BATCH)] = 5,
+    ) -> dict[str, object]:
+        """Show attempts of a running job; they stay here until the transfer."""
+        if not _authorized(request):
+            raise HTTPException(status_code=404, detail="Not found")
+        try:
+            found = await store.find_inference_traces(
+                str(job_id), step=step, index=index, offset=offset, limit=limit
+            )
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail="Not found") from error
+        except (OSError, ValueError) as error:
+            raise HTTPException(
+                status_code=500, detail="Private trace export failed"
+            ) from error
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return found
 
     @router.post(
         "/internal/jobs/{job_id}/inference-traces/acknowledge",

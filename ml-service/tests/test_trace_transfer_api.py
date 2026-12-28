@@ -109,6 +109,44 @@ class TraceTransferApiTests(unittest.IsolatedAsyncioTestCase):
                 headers=supplied_headers,
             )
 
+    async def test_running_job_can_be_looked_at(self):
+        for event, second in ((4, "03"), (3, "02"), (3, "01")):
+            await self.store.write_inference_trace(self.job, {
+                **trace_record(), "event_index": event,
+                "answer_text": f"{event} at {second}",
+                "started_at": f"2026-01-01T10:00:{second}+00:00",
+                "finished_at": "2026-01-01T10:01:00+00:00",
+            })
+        url = f"{self.url}/live"
+
+        async def answers(**params):
+            response = await self.get(token=TOKEN, url=url, params=params)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            body = response.json()
+            return [entry["trace"]["answer_text"] for entry in body["records"]], body["has_more"]
+
+        with patch.dict(os.environ, {TOKEN_ENV: TOKEN}):
+            self.assertEqual(
+                await answers(step="annotate", index=3),
+                (["3 at 01", "3 at 02"], False),
+            )
+            self.assertEqual(await answers(step="annotate", limit=2), (["3 at 01", "3 at 02"], True))
+            self.assertEqual(await answers(step="annotate", limit=2, offset=2), (["4 at 03"], False))
+            self.assertEqual(await answers(step="boundaries"), ([], False))
+            # What is written later is found too, and looking removes nothing.
+            await self.store.write_inference_trace(self.job, {
+                **trace_record(), "event_index": 5, "answer_text": "5",
+            })
+            self.assertEqual(await answers(step="annotate", index=5), (["5"], False))
+            self.assertTrue(await self.store.has_pending_inference_traces(self.job))
+            invalid = await self.get(token=TOKEN, url=url, params={"step": "other"})
+            remote = await self.get(token=TOKEN, url=url, params={"step": "annotate"}, host="192.0.2.1")
+            wrong = await self.get(token="W" * 43, url=url, params={"step": "annotate"})
+
+        self.assertEqual(invalid.status_code, 422)
+        self.assertEqual((remote.status_code, wrong.status_code), (404, 404))
+
     async def test_no_secret_is_fail_closed(self):
         await self.store.write_inference_trace(
             self.job, trace_record()

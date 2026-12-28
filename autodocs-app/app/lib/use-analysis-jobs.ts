@@ -21,7 +21,7 @@ interface JobListResponse {
 interface AnalysisJobsOptions {
     sessionId?: string;
     /** Called once per job when its finished result has been saved as a session. */
-    onJobSaved?: () => void;
+    onJobSaved?: (jobId: string) => void;
 }
 
 export interface AnalysisJobs {
@@ -106,7 +106,9 @@ export function useAnalysisJobs({ onJobSaved, sessionId }: AnalysisJobsOptions =
 
         if (job.status === 'completed' && !savedJobIdsReference.current.has(job.id)) {
             savedJobIdsReference.current.add(job.id);
-            onJobSavedReference.current?.();
+            onJobSavedReference.current?.(job.id);
+            // Its model requests are imported by a poll after the service has sealed them.
+            if (job.traceExportReady === false) setTimeout(() => void pollJob(jobId).catch(() => undefined), 3 * POLL_INTERVAL_MILLISECONDS);
         }
     }, [replaceJob]);
 
