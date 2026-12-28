@@ -297,7 +297,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
           </div>
           <div role="tabpanel" className="min-h-0 flex-1 overflow-auto p-3">
             {tab === 'annotation' && (selected
-              ? <AnnotationForm key={selected.id} annotation={selected} actions={actions} readOnly={readOnly} timeMs={timeMs} durationMs={durationMs} textReference={textReference} confirmingDelete={confirmingDelete} onAskDelete={setConfirmingDelete} onDelete={removeSelected} />
+              ? <AnnotationForm sessionId={session.id} key={selected.id} annotation={selected} actions={actions} readOnly={readOnly} timeMs={timeMs} durationMs={durationMs} textReference={textReference} confirmingDelete={confirmingDelete} onAskDelete={setConfirmingDelete} onDelete={removeSelected} />
               : <div className="space-y-3 text-sm text-muted-foreground">
                   <p>{readOnly ? 'Select an annotation on the timeline to read it.' : 'Select an annotation on the timeline, or mark a new one: A where it starts, B where it ends, then C.'}</p>
                   <ProvenanceLegend />

@@ -18,6 +18,7 @@ import httpx
 
 from cloudtemple import chat_completion
 from llamacpp_chat import chat_completion as llama_chat_completion
+from inference_retry import InferenceTarget, inference_target
 from inference_retry import IncompleteInferenceResponse, run_inference, subject
 from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from config import StepConfig, load_config
@@ -204,7 +205,7 @@ def make_flush_package(events: List[Event], upto_idx: int, K: int = 1, neighbor_
     }
 
 
-def build_instruction(pkg: dict, summary_word_limit: int = 50) -> str:
+def build_instruction(pkg: dict, summary_word_limit: int = 50, thinking: bool = True) -> str:
     MAX_CHARS = 3000
     truncated_targets = []
 
@@ -233,11 +234,7 @@ def build_instruction(pkg: dict, summary_word_limit: int = 50) -> str:
         else ""
     )
 
-    return f"""{common_start}<task>
-You are an expert terminal session annotator. Identify goals/subgoals and generate concise action summaries.
-</task>
-
-<think_first>
+    think_first = """<think_first>
 - Keep reasoning CONCISE and FOCUSED
 - In <think>...</think>: analyze the command, check depth logic, then conclude
 - Aim for 2-3 sentences of reasoning maximum
@@ -245,7 +242,20 @@ You are an expert terminal session annotator. Identify goals/subgoals and genera
 - Use neighbors ONLY for continuity; do not invent context.
 </think_first>
 
-<rules>
+""" if thinking else ""
+    output_rule = (
+        "You MUST wrap your reasoning in <think>...</think> tags.\n"
+        "After the closing </think> tag, you MUST output EXACTLY ONE valid JSON object on a new line. Do not output anything after the JSON."
+        if thinking else
+        "You MUST output EXACTLY ONE valid JSON object and nothing else. Do not explain your reasoning.\n"
+        "Use neighbors ONLY for continuity; do not invent context."
+    )
+
+    return f"""{common_start}<task>
+You are an expert terminal session annotator. Identify goals/subgoals and generate concise action summaries.
+</task>
+
+{think_first}<rules>
 - the user's keystrokes appear separately; combine them to form the full command before interpreting it
 - depth is an integer (≥ -1); -1 for subevent (new task started), 0 for same level (still doing the same task), >0 to exit levels (ended one or multiple tasks)
 - maintain stack invariant: currDepth ≤ 0; if depth == -1 then currDepth -= 1; if depth > 0 then currDepth += depth
@@ -254,8 +264,7 @@ You are an expert terminal session annotator. Identify goals/subgoals and genera
 </rules>
 
 <output_format>
-You MUST wrap your reasoning in <think>...</think> tags.
-After the closing </think> tag, you MUST output EXACTLY ONE valid JSON object on a new line. Do not output anything after the JSON.
+{output_rule}
 {{"annotation": "<action summary ≤{summary_word_limit} words>", "depth": <integer ≥ -1>}}
 </output_format>
 
@@ -380,16 +389,23 @@ async def annotate_one(
 
     # Window size: whatever the context buffer leaves after the fixed prompt and
     # the answer. If the server still says it is too long, shrink the window.
-    base_tokens = estimate_tokens(build_instruction(make_flush_package(events, upto), step.summary_word_limit))
-    budget = history_budget(base_tokens, step.max_tokens)
+    # The prompt itself asks for <think>, so it must follow the job's choice too.
+    # Other backends have no such switch yet and keep their prompt.
+    thinking = step.allow_thinking or step.backend != "llamacpp"
+    base_tokens = estimate_tokens(build_instruction(make_flush_package(events, upto), step.summary_word_limit, thinking))
+    budget = history_budget(base_tokens, step.output_tokens)
     for attempt_budget in dict.fromkeys([budget, budget // 2, budget // 5, 0]):
         pkg = make_flush_package(events, upto, neighbor_budget_tokens=attempt_budget)
-        instr = build_instruction(pkg, step.summary_word_limit)
+        instr = build_instruction(pkg, step.summary_word_limit, thinking)
         try:
             token = subject.set(f"event {upto + 1} · context budget {attempt_budget} tokens")
+            target_token = inference_target.set(
+                InferenceTarget(event_index=events[upto].idx)
+            )
             try:
                 text = await generate(client, instr, step, **retry_options)
             finally:
+                inference_target.reset(target_token)
                 subject.reset(token)
             if parse_depth_summary_pairs(text):
                 success = True

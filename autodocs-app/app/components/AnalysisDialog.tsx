@@ -47,6 +47,7 @@ export function AnalysisDialog({ sessionId, title, onAnnotateManually, onStarted
   const [annotateModel, setAnnotateModel] = useState('');
   const [wordLimit, setWordLimit] = useState('');
   const [effort, setEffort] = useState('');
+  const [allowThinking, setAllowThinking] = useState(false);
   const [starting, setStarting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -60,6 +61,7 @@ export function AnalysisDialog({ sessionId, title, onAnnotateManually, onStarted
     setStarting(true);
     setErrorMessage(null);
     const options: AnalysisOptions = {
+      allowThinking,
       ...(boundaryModel.trim() && { boundaryModel: boundaryModel.trim() }),
       ...(annotateModel.trim() && { annotateModel: annotateModel.trim() }),
       ...(wordLimit && { summaryWordLimit: Number(wordLimit) }),
@@ -94,6 +96,15 @@ export function AnalysisDialog({ sessionId, title, onAnnotateManually, onStarted
               {!choices.serviceReachable && <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">The analysis service did not report its models. Only its defaults can be used.</p>}
               <ModelField label="Model that finds the events" step={choices.boundaries} anyModel={choices.canUseAnyModel} value={boundaryModel} onChange={setBoundaryModel} />
               <ModelField label="Model that describes them" step={choices.annotate} anyModel={choices.canUseAnyModel} value={annotateModel} onChange={setAnnotateModel} />
+              <label className="flex items-start gap-3 rounded-lg border border-border p-3 text-sm">
+                <input type="checkbox" checked={allowThinking} onChange={(event) => setAllowThinking(event.target.checked)} className="mt-0.5" />
+                <span>
+                  <span className="block font-medium">Allow thinking</span>
+                  <span className="mt-1 block text-xs text-muted-foreground">
+                    Off by default. With llama.cpp, both models then think before they answer, up to the limit set on the server. This takes longer.
+                  </span>
+                </span>
+              </label>
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1">
                   <span className="text-sm">Longest description (words)</span>
@@ -101,7 +112,7 @@ export function AnalysisDialog({ sessionId, title, onAnnotateManually, onStarted
                 </label>
                 <label className="block space-y-1">
                   <span className="text-sm">Reasoning effort</span>
-                  <select value={effort} onChange={(event) => setEffort(event.target.value)} className={field}>
+                  <select value={effort} onChange={(event) => setEffort(event.target.value)} disabled={!allowThinking} className={field}>
                     <option value="">Default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
                   </select>
                 </label>

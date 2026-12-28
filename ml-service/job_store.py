@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from private_trace_store import PrivateTraceStore
+
 
 STAGES = (
     ("parse", "Parsing terminal recording", 5),
@@ -20,6 +22,12 @@ ACTIVE_STATUSES = ("queued", "running", "paused")
 REMOVABLE_STATUSES = ("failed", "cancelled")
 
 
+class TraceExportNotReady(ValueError):
+    """The worker has not sealed its private inference traces."""
+
+
+
+
 class JobStore:
     """Own job snapshots and raw inputs without exposing raw terminal data."""
 
@@ -27,6 +35,7 @@ class JobStore:
         self.root = Path(root_path)
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self._lock = asyncio.Lock()
+        self._inference_traces = PrivateTraceStore(self.root)
 
     def _state_path(self, job_id: str) -> Path:
         return self.root / f"{job_id}.json"
@@ -63,7 +72,7 @@ class JobStore:
             os.chmod(temporary_path, 0o600)
             temporary_path.replace(input_path)
             now = self._now()
-            state = {"id": job_id, "title": title, "status": "queued", "percent": 0, "createdAt": now, "updatedAt": now, "stages": self._stages(), "requestedConcurrency": concurrency, "options": options, "parallelRequests": 1, "startedAt": None, "pausedAt": None, "pausedSeconds": 0.0, "timeline": [{"at": now, "kind": "queued", "message": "Upload accepted; waiting for an inference worker."}], "error": None, "result": None}
+            state = {"id": job_id, "title": title, "status": "queued", "percent": 0, "createdAt": now, "updatedAt": now, "stages": self._stages(), "requestedConcurrency": concurrency, "options": options, "parallelRequests": 1, "startedAt": None, "pausedAt": None, "pausedSeconds": 0.0, "timeline": [{"at": now, "kind": "queued", "message": "Upload accepted; waiting for an inference worker."}], "error": None, "result": None, "traceExportReady": False}
             self._write_json(self._state_path(job_id), state)
             return state
 
@@ -83,7 +92,7 @@ class JobStore:
                 return False
             # Current stage list and zero progress: a job queued before an upgrade may carry
             # stages the runner no longer completes (and a retried job starts over anyway).
-            state.update(status="running", startedAt=self._now(), nextRetryAt=None, pausedAt=None, pausedSeconds=0.0, percent=0, stages=self._stages(), partialAnnotations=[])
+            state.update(traceExportReady=False, status="running", startedAt=self._now(), nextRetryAt=None, pausedAt=None, pausedSeconds=0.0, percent=0, stages=self._stages(), partialAnnotations=[])
             self._append_event(state, "started", "Inference worker started.")
             self._touch(state)
             self._write_json(self._state_path(job_id), state)
@@ -226,6 +235,7 @@ class JobStore:
                 stages=self._stages(),
                 startedAt=None,
                 error=None,
+                traceExportReady=False,
                 retryCount=attempt,
                 nextRetryAt=next_retry_at,
                 partialAnnotations=[],
@@ -240,11 +250,14 @@ class JobStore:
             return True
 
     async def delete_inactive(self, job_id: str) -> None:
-        """Remove a failed or cancelled job and its uploaded recording."""
+        """Remove a failed or cancelled job, its recording and its private traces."""
         async with self._lock:
             state = self._load(job_id)
             if state["status"] not in REMOVABLE_STATUSES:
                 raise ValueError("Only failed or cancelled jobs may be deleted.")
+            # Traces hold private prompts, so they go first: if that fails, the
+            # job is still listed and the deletion can be tried again.
+            self._inference_traces.delete(job_id)
             self._input_path(job_id).unlink(missing_ok=True)
             self._state_path(job_id).unlink()
 
@@ -268,6 +281,7 @@ class JobStore:
                             nextRetryAt=None,
                             error=None,
                             result=None,
+                            traceExportReady=False,
                             restartRecoveryCount=recoveries + 1,
                         )
                         self._append_event(
@@ -308,6 +322,99 @@ class JobStore:
             state.setdefault("partialAnnotations", []).append(line)
             self._touch(state)
             self._write_json(self._state_path(job_id), state)
+
+    async def mark_trace_export_ready(self, job_id: str) -> bool:
+        """Seal a terminal job after the worker has stopped."""
+        async with self._lock:
+            state = self._load(job_id)
+
+            if state["status"] not in (
+                "completed", "failed", "cancelled"
+            ):
+                return False
+
+            if state.get("traceExportReady") is True:
+                return True
+
+            state["traceExportReady"] = True
+            self._touch(state)
+            self._write_json(self._state_path(job_id), state)
+            return True
+
+    async def write_inference_trace(
+        self,
+        job_id: str,
+        record: dict[str, Any],
+    ) -> str:
+        """Store one immutable attempt outside public job status."""
+        async with self._lock:
+            state = self._load(job_id)
+
+            if state.get("traceExportReady") is True:
+                raise ValueError(
+                    "Cannot write inference trace after export finalized"
+                )
+
+            return self._inference_traces.write(job_id, record)
+
+    async def read_inference_trace_batch(
+        self,
+        job_id: str,
+        *,
+        after: str | None = None,
+        limit: int = 20,
+    ) -> dict[str, object]:
+        """Internal-only trace export; not part of job status."""
+        async with self._lock:
+            self._load(job_id)
+            return self._inference_traces.read_batch(
+                job_id,
+                after=after,
+                limit=limit,
+            )
+
+    async def read_finalized_inference_trace_batch(
+        self,
+        job_id: str,
+        *,
+        after: str | None = None,
+        limit: int = 20,
+    ) -> dict[str, object]:
+        """Only export terminal jobs with a finished worker."""
+        async with self._lock:
+            self._require_finalized_traces(job_id)
+            return self._inference_traces.read_batch(
+                job_id,
+                after=after,
+                limit=limit,
+            )
+
+    async def acknowledge_inference_traces(
+        self, job_id: str, trace_ids: list[str]
+    ) -> None:
+        """Erase traces that are safely stored in the application database."""
+        async with self._lock:
+            self._require_finalized_traces(job_id)
+            self._inference_traces.acknowledge(job_id, trace_ids)
+
+    def _require_finalized_traces(self, job_id: str) -> None:
+        state = self._load(job_id)
+        if (
+            state["status"] not in ("completed", "failed", "cancelled")
+            or state.get("traceExportReady") is not True
+        ):
+            raise TraceExportNotReady(
+                "Inference trace export is not finalized"
+            )
+
+    async def has_pending_inference_traces(
+        self,
+        job_id: str,
+    ) -> bool:
+        """Check trace presence without exposing contents."""
+        async with self._lock:
+            self._load(job_id)
+            return self._inference_traces.has_pending(job_id)
 
     async def record_inference(self, job_id: str, kind: str, message: str) -> None:
         await self._mutate(job_id, kind=kind, message=message, unless_cancelled=True)

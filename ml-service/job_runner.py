@@ -20,6 +20,7 @@ from event_stream import EventSplitter
 from inference_retry import IncompleteInferenceResponse, can_retry, checkpoint, error_detail, observer
 from job_control import JobControl
 from job_options import apply_options, models_used
+from job_trace_context import contains_trace_persistence_error, record_job_inference
 from job_store import JobStore
 from resources import is_local_inference
 
@@ -98,8 +99,11 @@ class JobRunner:
             # The supervisor removes the control in its finally block.
             task.cancel()
         else:
-            # Paused scheduled retries have no active supervisor.
+            # Queued jobs and retry-waiting jobs have no active
+            # inference task to finish.
             self.controls.pop(job_id, None)
+            await self.store.mark_trace_export_ready(job_id)
+            state = await self.store.status(job_id)
         return state
 
     def _control(self, job_id: str) -> JobControl:
@@ -149,6 +153,7 @@ class JobRunner:
 
     async def _run_supervised(self, job_id: str) -> None:
         """Run one job as its own task so cancel() can interrupt it mid-request."""
+        trace_write_failed = False
         try:
             if not await self.store.running(job_id):
                 return  # Cancelled while it waited in the queue.
@@ -201,14 +206,34 @@ class JobRunner:
                     f"{self.max_network_retries} scheduled retries.\n{error_detail(error)}",
                 )
         except Exception as error:
+            if contains_trace_persistence_error(error):
+                trace_write_failed = True
             logger.exception("job %s failed", job_id)
             try:
                 await self.store.failed(job_id, error_detail(error))
             except KeyError:
                 logger.info("Job %s was deleted before its failure could be saved", job_id)
         finally:
-            self.job_tasks.pop(job_id, None)
-            self.controls.pop(job_id, None)
+            try:
+                current = asyncio.current_task()
+                shutting_down = (
+                    current is not None
+                    and current.cancelling() > 0
+                )
+
+                if not trace_write_failed and not shutting_down:
+                    try:
+                        await self.store.mark_trace_export_ready(
+                            job_id
+                        )
+                    except KeyError:
+                        logger.info(
+                            "Job %s was deleted before trace finalization",
+                            job_id,
+                        )
+            finally:
+                self.job_tasks.pop(job_id, None)
+                self.controls.pop(job_id, None)
 
     async def _run(self, job_id: str) -> None:
         control = self._control(job_id)
@@ -308,7 +333,11 @@ class JobRunner:
             observer_token = observer.set(report_inference)
             checkpoint_token = checkpoint.set(control.checkpoint)
             try:
-                await run_together(find_boundaries(client), annotate_events_as_ready(client))
+                async with record_job_inference(self.store, job_id):
+                    await run_together(
+                        find_boundaries(client),
+                        annotate_events_as_ready(client),
+                    )
             finally:
                 checkpoint.reset(checkpoint_token)
                 observer.reset(observer_token)

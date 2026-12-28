@@ -2,7 +2,7 @@
 import type { PoolClient } from 'pg';
 
 // Ours
-import { readModels, readResultEvents, type AnalysisOptions } from '@/app/lib/annotations/analysis';
+import { readModels, readResultEventsWithIndexes, type AnalysisOptions } from '@/app/lib/annotations/analysis';
 import { timeAnalysisEvents } from '@/app/lib/annotations/legacy';
 import { toVersion2 } from '@/app/lib/cast/parse';
 import { db } from '@/app/lib/server/db';
@@ -22,6 +22,7 @@ export async function saveAnalysisResult(
   sessionId: string,
   actor: Actor,
   result: { content: string[]; models?: unknown },
+  jobId?: string,
 ): Promise<void> {
   await requireAccess(actor.id, sessionId, 'annotate', client);
   const session = (await client.query<{ durationSeconds: number }>(
@@ -30,12 +31,12 @@ export async function saveAnalysisResult(
   )).rows[0];
   if (!session) throw new RequestError(404, 'Session not found.');
   const models = readModels(result.models);
-  const events = readResultEvents(result.content);
+  const { events, eventIndexes } = readResultEventsWithIndexes(result.content);
   const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
   await insertAnnotatedLayer(client, sessionId, {
     title: `AI ${models.annotate?.model ?? 'analysis'} ${stamp} UTC`,
     annotations: timeAnalysisEvents(events, session.durationSeconds * 1000),
-  }, { origin: 'ai', actor, models });
+  }, { origin: 'ai', actor, models, jobId, eventIndexes });
   // The event list kept for the session overview shows the latest analysis.
   await client.query('UPDATE terminal_sessions SET content = $2 WHERE id = $1', [sessionId, JSON.stringify({ version: 2, events })]);
 }
