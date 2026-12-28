@@ -44,7 +44,7 @@ function attemptLabel(attempt: InspectorAttempt): string {
 
 const MODELS: { id: InspectedModel; label: string; help: string }[] = [
   { id: 'model1', label: 'Model 1: description', help: 'The requests that wrote this annotation.' },
-  { id: 'model0', label: 'Model 0: event boundaries', help: 'All requests that split this recording into events, one per section. The time in the answer is where the section begins, in seconds.' },
+  { id: 'model0', label: 'Model 0: event boundaries', help: 'All requests that split this recording into events. The answer names where an event begins: either the time of one section in seconds, or the line numbers of a longer part.' },
 ];
 
 export function InferenceInspector({ sessionId, annotationId, annotationText, onClose }: Props) {

@@ -1,0 +1,386 @@
+"""Prompt style "conversation": one request covers many lines of a recording."""
+
+import asyncio
+import json
+import re
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dev"))
+
+import config
+import conversation
+import dummy_inference
+import model0
+import model1
+import parser0
+from llamacpp_chat import AnswerTooLong
+from config import ConfigError, StepConfig, empty_file_config, resolve
+from job_runner import JobRunner
+from job_store import JobStore
+
+PROMPT = "\x1b[?2004hdemo@test:~$ "
+
+
+def step(name="boundaries", **changes):
+    values = dict(step=name, backend="llamacpp", model="m", base_url="http://llama.test",
+                  request_retries=0, prompt_style="conversation")
+    return StepConfig(**{**values, **changes})
+
+
+def recording(*turns):
+    """Cast text and the lines that begin a segment. Turns: (text the person enters, program outputs)."""
+    events, starts = [["o", PROMPT]], [0]
+    for text, outputs in turns:
+        starts.append(len(events))
+        for key in text + "\r":
+            echo = {"\r": "\r\n\x1b[?2004l\r", "\x7f": "\b\x1b[K"}.get(key, key)
+            events += [["i", key], ["o", echo]]
+        for output in (*outputs, PROMPT):
+            starts.append(len(events))
+            events.append(["o", output])
+    lines = [json.dumps([round(0.5 + n * 0.1, 3), *event]) for n, event in enumerate(events)]
+    return "\n".join([json.dumps({"version": 2, "width": 80, "height": 24}), *lines]), starts
+
+
+def chunks_of(cast):
+    return model0.extract_chunks(parser0.cast_to_xml(cast, strip_controls=True))
+
+
+def split(chunks, answer, monkeypatch, **changes):
+    """Run the splitting with `answer(prompt)` as the model; return starts and prompts."""
+    prompts = []
+
+    async def fake(client, prompt, step, **_):
+        prompts.append(prompt)
+        result = answer(prompt)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(conversation, "complete", fake)
+
+    async def run():
+        return [d async for d in model0.stream_boundary_decisions(chunks, None, step=step(**changes))]
+
+    decisions = asyncio.run(run())
+    assert [i for i, _, _ in decisions] == list(range(len(chunks))), "Every line exactly once, in order"
+    assert [c for _, c, _ in decisions] == list(chunks)
+    return [i for i, _, new in decisions if new], prompts
+
+
+SESSION = (("ls", ["\x1b[0m\x1b[01;34msrc\x1b[0m\r\n"]), ("cd srx\x7fc", []), ("cat a.txt", ["hello\r\n"]))
+
+
+def test_segments_are_found_in_one_request(monkeypatch):
+    cast, expected = recording(*SESSION)
+    starts, prompts = split(chunks_of(cast), dummy_inference.split_answer, monkeypatch)
+    assert starts == expected
+    assert len(prompts) == 1
+    assert "### RECORDING, line 101 to line" in prompts[0]
+    assert "[01;34m" not in prompts[0] and "[?2004" not in prompts[0]
+
+
+def test_long_recordings_are_read_in_parts_with_the_same_result(monkeypatch):
+    cast, expected = recording(*SESSION * 12)
+    chunks = chunks_of(cast)
+    monkeypatch.setenv("AUTODOCS_CONTEXT_TOKENS", "5000")
+    starts, prompts = split(chunks, dummy_inference.split_answer, monkeypatch)
+    assert len(prompts) > 3
+    assert starts == expected
+    room = 5000 - conversation.ANSWER_TOKENS
+    assert all(conversation.estimate_tokens(prompt) <= room for prompt in prompts)
+
+
+def test_a_segment_longer_than_one_part_stays_one_segment(monkeypatch):
+    output = [f"line {n} of a very long build output\r\n" for n in range(400)]
+    events = [["o", PROMPT], ["i", "make\r"], ["o", "make\r\n"], *(["o", text] for text in output), ["o", PROMPT]]
+    cast = "\n".join([json.dumps({"version": 2}), *(json.dumps([n / 10, *e]) for n, e in enumerate(events))])
+    monkeypatch.setenv("AUTODOCS_CONTEXT_TOKENS", "5000")
+
+    def answer(prompt):
+        # The model always names the first line of what it sees, as models do.
+        lines = re.findall(r'line="(\d+)">(.*)', prompt.rpartition("### RECORDING, line ")[2])
+        named = [lines[0][0]] + [n for n, text in lines[1:] if text == "make"][:1]
+        named += [n for (_, before), (n, text) in zip(lines, lines[1:]) if "line 0 of" in text or "demo@" in text]
+        return "\n".join(f'x: "y" on line {n}' for n in dict.fromkeys(named))
+
+    starts, prompts = split(chunks_of(cast), answer, monkeypatch)
+    assert len(prompts) > 3
+    assert starts == [0, 1, 3, 403]
+
+
+def test_the_rest_is_read_again_when_the_model_stops_early(monkeypatch):
+    cast, expected = recording(*SESSION)
+
+    def stops_early(prompt):
+        return "\n".join(dummy_inference.split_answer(prompt).splitlines()[:4])
+
+    starts, prompts = split(chunks_of(cast), stops_early, monkeypatch)
+    assert starts == expected
+    assert len(prompts) > 1
+
+
+@pytest.mark.parametrize("problem", [
+    AnswerTooLong("half an ans"),
+    httpx.HTTPStatusError("too long", request=httpx.Request("POST", "http://llama.test"), response=httpx.Response(400)),
+    "I cannot do that.",
+])
+def test_a_part_that_fails_is_halved(monkeypatch, problem):
+    cast, expected = recording(*SESSION * 2)
+
+    def answer(prompt):
+        return problem if prompt.count(' line="') > 110 else dummy_inference.split_answer(prompt)
+
+    starts, prompts = split(chunks_of(cast), answer, monkeypatch)
+    assert len(prompts) > 1
+    assert starts == expected
+
+
+def test_a_useless_answer_is_an_error_not_a_guess(monkeypatch):
+    cast, _ = recording(*SESSION)
+    with pytest.raises(RuntimeError, match="named no segment in lines 1 to"):
+        split(chunks_of(cast), lambda prompt: "Sorry.", monkeypatch)
+
+
+def test_other_errors_are_not_hidden(monkeypatch):
+    cast, _ = recording(*SESSION)
+    with pytest.raises(RuntimeError, match="returned no chat text"):
+        split(chunks_of(cast), lambda prompt: RuntimeError("llama.cpp returned no chat text"), monkeypatch)
+
+
+def test_control_codes_before_the_first_text_are_no_segment(monkeypatch):
+    cast = "\n".join(json.dumps(x) for x in (
+        {"version": 2}, [0.1, "o", "\x1b[?2004h"], [0.2, "o", "demo@test:~$ "], [1.0, "i", "l"], [1.1, "o", "l"],
+    ))
+    starts, _ = split(chunks_of(cast), dummy_inference.split_answer, monkeypatch)
+    assert starts == [0, 2]
+
+
+PASTE = "cat > x.sh <<'EOF'\r" + "".join(f"echo 'line {n} of a pasted script'\r" for n in range(300)) + "EOF"
+
+
+def pasted_recording():
+    events = [["o", PROMPT], ["i", f"\x1b[200~{PASTE}\x1b[201~"], ["o", "\x1b[7m" + PASTE.replace("\r", "\r\n") + "\x1b[27m"],
+              ["i", "\r"], ["o", "\r\n\x1b[?2004l\r"], ["o", PROMPT]]
+    return "\n".join([json.dumps({"version": 2}), *(json.dumps([n / 10, *event]) for n, event in enumerate(events))])
+
+
+def test_a_pasted_script_is_short_enough_to_be_copied():
+    chunks = chunks_of(pasted_recording())
+    prompt = conversation.build_split_prompt(chunks, 0, len(chunks))
+    recording_part = prompt.rpartition("### RECORDING, line ")[2]
+    assert len(recording_part) < 1500
+    assert "cat &gt; x.sh" in recording_part and "EOF</user_input>" in recording_part
+    assert "characters left out" in recording_part and "[200~" not in recording_part
+    typed = conversation.typed_text(parser0.cast_to_xml(pasted_recording(), strip_controls=True))
+    assert typed.startswith("cat > x.sh <<'EOF'\necho 'line 0") and typed.endswith("EOF") and len(typed) < 300
+
+
+def test_a_model_that_never_stops_costs_little_and_its_segments_count(monkeypatch):
+    cast, _ = recording(("ls", ["a\r\n"]))
+    limits = []
+
+    async def endless(client, prompt, step, **_):
+        limits.append(step.max_tokens)
+        raise AnswerTooLong(dummy_inference.split_answer(prompt) + "\nx: \"y\" on line 10")
+
+    monkeypatch.setattr(conversation, "complete", endless)
+
+    async def run():
+        return [i async for i, _, new in model0.stream_boundary_decisions(chunks_of(cast), None, step=step()) if new]
+
+    assert asyncio.run(run()) == [0, 1, 7, 8]
+    assert max(limits) <= 200 + 40 * 9
+
+
+@pytest.mark.parametrize("answer, label", [
+    ('{"input": "ls", "annotation": "List files", "depth": 0}\n{"input": "ls", "annot', "List files"),
+    ('{"input": "ls ls ls ls ls', "No label: the model gave no usable answer."),
+])
+def test_an_endless_label_does_not_fail_the_job(monkeypatch, answer, label):
+    limits = []
+
+    async def endless(client, prompt, step, **_):
+        limits.append(step.max_tokens)
+        raise AnswerTooLong(answer)
+
+    monkeypatch.setattr(model1, "generate", endless)
+    event = model1.Event(0, event_of(*"ls\r"))
+    assert asyncio.run(model1.annotate_one([event], 0, None, step("annotate", max_tokens=2000))) == {"depth": 0, "summary": label}
+    assert set(limits) == {conversation.LABEL_TOKENS}
+    with pytest.raises(AnswerTooLong):
+        asyncio.run(model1.annotate_one([event], 0, None, step("annotate", max_tokens=2000, prompt_style="trained")))
+
+
+def test_line_numbers_are_read_strictly():
+    answer = 'a: "copied\nwith a line break" on line 101\nb: "on line 105" on line 103.\nc: "x" on line 7\nd: "y" on line 999'
+    assert conversation.read_starts(answer, 20) == [0, 2]
+
+
+def test_both_models_get_the_same_beginning():
+    cast, _ = recording(*SESSION)
+    chunks = chunks_of(cast)
+    event = model1.Event(idx=0, xml="<event>raw [0m</event>", prompt_xml="<event>readable</event>")
+    second = model1.instruction_for(step("annotate"), model1.make_flush_package([event], 0), False)
+    first = conversation.build_split_prompt(chunks, 0, len(chunks))
+    assert first.startswith(conversation.prompt_text("common"))
+    assert second.startswith(conversation.prompt_text("common"))
+    assert "readable" in second and "raw" not in second
+    assert "at most 50 words" in second and "{WORDS}" not in second
+
+
+def test_model_1_reads_what_is_open_in_words_not_as_a_number():
+    events = [model1.Event(0, "a", 0, "List files"), model1.Event(1, "b", -1, "Start Python"),
+              model1.Event(2, "c", -1, "Open help"), model1.Event(3, "d", -2, "Read"), model1.Event(4, "e", 1, "Close help"),
+              model1.Event(5, "f", 5, "Leave everything"), model1.Event(6, "g")]
+    assert [model1.still_open(events, n) for n in range(7)] == [
+        "nothing", "nothing", "Start Python", "Start Python > Open help", "Start Python > Open help", "Start Python", "nothing"]
+    prompt = model1.instruction_for(step("annotate"), model1.make_flush_package(events, 2), False)
+    assert "  <still_open>Start Python</still_open>" in prompt and "curr_depth" not in prompt
+    trained = model1.instruction_for(step("annotate", prompt_style="trained"), model1.make_flush_package(events, 2), False)
+    assert "  <curr_depth>-1</curr_depth>" in trained and "<still_open>" not in trained
+
+
+def event_of(*keys):
+    lines = [json.dumps([n / 10, "i", key]) for n, key in enumerate(keys)] + [json.dumps([9, "o", "no key"])]
+    return parser0.cast_to_xml("\n".join(['{"version": 2}', *lines]), strip_controls=True)
+
+
+@pytest.mark.parametrize("keys, text", [
+    ("cat nots\x7fes.txt\r", "cat notes.txt"),
+    ("tido\x7f\x7f\x7f\x7f\x7f\x7fls\r", "ls"),
+    ("a < b & c > d\r", "a < b & c > d"),
+    (["ls -la\r"], "ls -la"),
+    (["l", "s", "\x1b[D", "x", "\r"], None),
+    (["\x1b[A", "\r"], None),
+    (["c", "d", "\t", "\r"], None),
+    (["\x1b[200~ls\rpwd\x1b[201~", "\r"], "ls\npwd"),
+    (["[", "A", "]", "\r"], "[A]"),
+    (["l", "s", "\x15", "p", "s", "\r"], None),
+    (["l", "x", "\b", "s", "\r"], None),
+    (["\r"], None),
+    ([], None),
+])
+def test_typed_text_is_joined_only_when_it_is_certain(keys, text):
+    assert conversation.typed_text(event_of(*keys)) == text
+
+
+def test_model_1_gets_the_typed_text():
+    event = model1.Event(0, event_of(*"df\r"))
+    package = model1.make_flush_package([event], 0)
+    assert "<typed>df</typed>" in model1.instruction_for(step("annotate"), package, False).rpartition("<inputs>")[2]
+    assert "<typed>" not in model1.instruction_for(step("annotate", prompt_style="trained"), package, False)
+
+
+def test_the_answer_of_model_1_is_understood():
+    answer = '{"input": "df", "annotation": "Check free disk space", "listens": "shell", "depth": 0}'
+    assert model1.parse_depth_summary_pairs(answer) == [(0, "Check free disk space")]
+
+
+@pytest.mark.parametrize("style, penalty", [("trained", 1.2), ("conversation", 1.0)])
+def test_the_model_may_repeat_what_it_reads(style, penalty):
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        if "options" in seen[-1]:
+            return httpx.Response(200, json={"message": {"content": "answer"}})
+        packet = {"choices": [{"delta": {"content": "answer"}, "finish_reason": "stop"}]}
+        return httpx.Response(200, text=f"data: {json.dumps(packet)}\n\ndata: [DONE]\n\n")
+
+    async def ask(backend):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await model1.generate(client, "prompt", step("annotate", backend=backend, prompt_style=style))
+
+    assert [asyncio.run(ask(backend)) for backend in ("llamacpp", "ollama")] == ["answer", "answer"]
+    assert (seen[0]["repeat_penalty"], seen[1]["options"]["repeat_penalty"]) == (penalty, penalty)
+
+
+# --- control codes ---------------------------------------------------------
+
+@pytest.mark.parametrize("raw, shown", [
+    ("\x1b[0m\x1b[01;34msrc\x1b[0m\r\n", "src\n"),
+    ("\x1b[?25l\x1b[5D\x1b[1;35m>>> \x1b[0m17\x1b[6D\x1b[?12l\x1b[?25h\x1b[6C", ">>> 17"),
+    ("\x1b]0;demo@test: ~\x07demo@test:~$ ", "demo@test:~$ "),
+    ("\x1b]8;;http://x\x1b\\link\x1b]8;;\x1b\\", "link"),
+    ("\x1b(B\x1b=\x1b>ok [0m] [K", "ok [0m] [K"),
+])
+def test_only_control_codes_are_left_out(raw, shown):
+    root = parser0.parse_recording(['{"version": 2}', json.dumps([0.1, "o", raw])], strip_controls=True)
+    assert root[0].text.replace("\r\n", "\n") == shown
+
+
+def test_a_code_cut_in_two_is_left_out_and_lines_stay_in_step():
+    lines = ['{"version": 2}', json.dumps([0.1, "o", "a\x1b[01;"]), json.dumps([0.2, "i", "k"]), json.dumps([0.3, "o", "34mb"])]
+    assert [e.text for e in parser0.parse_recording(lines, strip_controls=True)] == ["a", "k", "b"]
+    assert [e.text for e in parser0.parse_recording(lines)] == ["a[01;", "k", "34mb"], "The trained style is unchanged"
+
+
+# --- setting ---------------------------------------------------------------
+
+def test_the_trained_style_is_the_default_and_both_steps_follow_the_setting(monkeypatch):
+    assert {s.prompt_style for s in resolve(empty_file_config()).steps.values()} == {"trained"}
+    monkeypatch.setenv("AUTODOCS_PROMPT_STYLE", "conversation")
+    assert {s.prompt_style for s in resolve(empty_file_config()).steps.values()} == {"conversation"}
+    stored = {**empty_file_config(), "processing": {"promptStyle": "trained"}}
+    assert resolve(stored).prompt_style == "trained", "The settings page wins"
+    monkeypatch.setenv("AUTODOCS_PROMPT_STYLE", "poem")
+    with pytest.raises(ConfigError, match="AUTODOCS_PROMPT_STYLE"):
+        resolve(empty_file_config())
+
+
+def test_the_api_shows_and_checks_the_setting():
+    config.update_file_config({"processing": {"promptStyle": "conversation"}})
+    view = config.public_view(config.read_file_config())
+    assert view["processing"]["effective"]["promptStyle"] == "conversation"
+    assert view["schema"]["promptStyles"] == ["trained", "conversation"]
+    with pytest.raises(ConfigError, match="must be one of"):
+        config.update_file_config({"processing": {"promptStyle": "poem"}})
+
+
+# --- whole job -------------------------------------------------------------
+
+def test_a_job_splits_labels_and_keeps_the_original_events(tmp_path, monkeypatch):
+    monkeypatch.setenv("LLM_BACKEND", "llamacpp")
+    monkeypatch.setenv("LLAMACPP_BASE_URL", "http://llama.test")
+    monkeypatch.setenv("AUTODOCS_PROMPT_STYLE", "conversation")
+    cast, expected = recording(*SESSION)
+    seen = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        prompt = body["messages"][0]["content"]
+        seen.append(prompt)
+        if not body["stream"]:
+            assert body["max_tokens"] == conversation.ANSWER_TOKENS
+            return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": dummy_inference.split_answer(prompt)}}]})
+        packet = {"choices": [{"delta": {"content": '{"input": "", "annotation": "Label", "depth": 0}'}, "finish_reason": "stop"}]}
+        return httpx.Response(200, text=f"data: {json.dumps(packet)}\n\ndata: [DONE]\n\n")
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda: client(transport=httpx.MockTransport(handler)))
+
+    async def scenario():
+        store = JobStore(str(tmp_path))
+        job_id = str(uuid4())
+        await store.create(job_id, "conversation", cast)
+        runner = JobRunner(store)
+        await runner.start()
+        try:
+            await asyncio.wait_for(runner.queue.join(), timeout=10)
+        finally:
+            await runner.stop()
+        return await store.status(job_id)
+
+    status = asyncio.run(scenario())
+    assert status["status"] == "completed", status
+    events = [json.loads(line) for line in status["result"]["content"]]
+    assert len(events) == len(expected)
+    assert sum(prompt.count("SPLIT THE RECORDING") for prompt in seen) == 1
+    assert "[01;34msrc" in events[2]["xml"], "Stored events keep what the terminal received"
+    assert not any("[01;34msrc" in prompt for prompt in seen)

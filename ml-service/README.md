@@ -27,7 +27,8 @@ permissions and API keys are never returned by the API.
 | `thinkingTokens` | llama.cpp: most thinking tokens per request when a job allows thinking, on top of `maxTokens` (default 500 for `boundaries`, 800 for `annotate`) |
 
 `processing` holds `remoteApiConcurrency`, `maxConcurrentJobs` (read at service
-start) and `inferenceLocation` (`auto`, `local`, `remote`).
+start), `inferenceLocation` (`auto`, `local`, `remote`) and `promptStyle`
+(`trained`, `conversation`; see "Prompt styles").
 
 Resolution order for every value: config file, then the legacy environment
 variable (`LLM_BACKEND`, `MODEL0_NAME`, `MODEL1_NAME`, `OLLAMA_URL`,
@@ -145,6 +146,49 @@ Job statuses: `queued`, `running`, `paused`, `completed`, `failed`, `cancelled`.
 `null` when the LLM backend is remote (`LLM_BACKEND=cloudtemple` or a
 non-loopback Ollama URL).
 
+## Prompt styles
+
+`processing.promptStyle` (or `AUTODOCS_PROMPT_STYLE`) decides how both models
+are asked. The default is `trained`.
+
+| | `trained` | `conversation` |
+| --- | --- | --- |
+| Made for | the fine-tuned Model 0 | general models |
+| One boundary request covers | one key press or output | as many lines as fit the context buffer |
+| What an event is | one command with its output | one turn: what a person enters, or what a program says |
+| Control codes (colors, cursor) | shown without their first character | left out |
+
+In the style `conversation` a recording is a conversation between a person and
+programs. There is no fixed list of event kinds, and no code decides where an
+event begins. The rules are plain language in `prompts/`:
+
+- `conversation_common.txt`: the goal, how to read a recording, what a segment
+  is. Both models get this text first, so a server that keeps its prompt cache
+  can reuse it.
+- `conversation_model0.txt`: list the segments, with one example.
+- `conversation_model1.txt`: label one segment.
+
+Model 1 also gets the text of an input in one piece, with backspaces applied as
+every terminal does. With other special keys (arrows, Tab, Ctrl) it reads the
+keys itself.
+
+Edit these files to change the behaviour; restart the service afterwards.
+
+A recording that does not fit is read in parts of about 200 lines at 6144
+tokens. The last segment of a part is read again at the start of the next one,
+because the part may end inside it. The end of a recording is read twice for
+the same reason: models sometimes stop too early. A part whose request or answer
+is too long is halved. An answer without any segment fails the job; it is never
+replaced by a guess. When Model 1 gives no usable label, the event is labelled
+"No label: the model gave no usable answer." and the job goes on.
+
+Long lines, such as a pasted script, are shown to both models with their
+beginning and end only.
+
+Set `AUTODOCS_CONTEXT_TOKENS` to the context size of the model server.
+The section "Processing pipeline" describes the style `trained`; summaries work
+the same way in both.
+
 ## Processing pipeline
 
 Both steps see a sliding window of their own earlier answers, so each decision
@@ -203,7 +247,8 @@ annotation) can optionally prepend the same terminal-log interpretation
 instructions to their task-specific prompts.
 
 Set `AUTODOCS_SHARED_TERMINAL_PREFIX=1` in the ML service process
-environment to enable this experimental behavior. The default is `0`,
+environment to enable this experimental behavior (only for the prompt style
+`trained`; `conversation` always has a common beginning). The default is `0`,
 which preserves both original prompts. Values other than `0` or `1`
 are rejected.
 

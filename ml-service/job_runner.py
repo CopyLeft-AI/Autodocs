@@ -246,12 +246,18 @@ class JobRunner:
         await self.store.progress(job_id, "parse", 1, 1, "Terminal recording parsed into model input.")
         await self.store.complete_stage(job_id, "parse", "Terminal recording parsed successfully.")
 
-        chunks = model0.extract_chunks(flat_xml)
-        total_chunks = len(chunks)
         # Settings are read once per job, so editing the configuration never
         # changes a job that is already running.
         config = load_config()
         boundary_step, annotate_step = apply_options(config, state.get("options"))
+        # "conversation": the models read the recording without control codes. The
+        # stored events keep them, and both versions have the same lines.
+        readable_xml = (
+            parser0.cast_to_xml(content, strip_controls=True)
+            if boundary_step.prompt_style == "conversation" else None
+        )
+        chunks = model0.extract_chunks(readable_xml or flat_xml)
+        total_chunks = len(chunks)
         parallel = model0.boundary_concurrency(state.get("requestedConcurrency"), boundary_step, config)
         await self.store.set_parallel_requests(job_id, parallel)
         mode = f" ({parallel} requests in parallel)" if parallel > 1 else ""
@@ -287,10 +293,11 @@ class JobRunner:
 
         async def find_boundaries(client: httpx.AsyncClient) -> None:
             splitter = EventSplitter(flat_xml)
+            readable = EventSplitter(readable_xml) if readable_xml else None
 
-            def hand_over(event_xml: str | None) -> None:
+            def hand_over(event_xml: str | None, prompt_xml: str | None = None) -> None:
                 if event_xml is not None:
-                    event = model1.Event(idx=len(events), xml=event_xml)
+                    event = model1.Event(idx=len(events), xml=event_xml, prompt_xml=prompt_xml)
                     events.append(event)
                     ready.put_nowait(event)
 
@@ -298,14 +305,17 @@ class JobRunner:
                 async for _, chunk, is_new in model0.stream_boundary_decisions(chunks, client, parallel, control.checkpoint, boundary_step, defer_long_retries=True, limiter=limiter):
                     progress["chunks_done"] += 1
                     progress["boundaries"] += int(is_new)
-                    hand_over(splitter.advance(chunk.ts, is_new))
+                    hand_over(
+                        splitter.advance(chunk.ts, is_new),
+                        readable.advance(chunk.ts, is_new) if readable else None,
+                    )
                     await self.store.progress(
                         job_id, "boundaries", progress["chunks_done"], total_chunks,
                         f"Checked {progress['chunks_done']} of {total_chunks} chunks; found {progress['boundaries']} event boundaries{mode}.",
                     )
                     await report_annotations()
                     await control.checkpoint()
-                hand_over(splitter.finish())
+                hand_over(splitter.finish(), readable.finish() if readable else None)
             finally:
                 ready.put_nowait(None)  # Always release the annotator.
             await self.store.complete_stage(job_id, "boundaries", f"Detected {progress['boundaries']} event boundaries across {total_chunks} chunks.")

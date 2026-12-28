@@ -10,16 +10,17 @@ default MODEL_ID). Prompt text and few-shot block are copied verbatim.
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Awaitable, Callable, Dict, List, Optional, Tuple
 
 from lxml import etree
 import httpx
 
 from cloudtemple import chat_completion
-from llamacpp_chat import chat_completion as llama_chat_completion
+from llamacpp_chat import AnswerTooLong, chat_completion as llama_chat_completion
 from inference_retry import InferenceTarget, inference_target
 from inference_retry import IncompleteInferenceResponse, run_inference, subject
+from conversation import LABEL_TOKENS, build_label_prompt, typed_text
 from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from config import StepConfig, load_config
 from context_window import estimate_tokens, history_budget, newest_that_fit
@@ -152,11 +153,15 @@ class Event:
     xml: str
     depth_xml: Optional[int] = None
     summary_xml: Optional[str] = None
+    # What the model reads instead of `xml`: the same lines without control codes.
+    prompt_xml: Optional[str] = None
 
 
 def load_events(xml_path: str) -> List[Event]:
-    tree = etree.parse(xml_path)
-    root = tree.getroot()
+    return events_of(etree.parse(xml_path).getroot())
+
+
+def events_of(root) -> List[Event]:
     return [
         Event(idx=i, xml=etree.tostring(ev_el, encoding="unicode"))
         for i, ev_el in enumerate(root.xpath("//event"))
@@ -174,6 +179,17 @@ def compute_curr_depth_upto(events: List[Event], idx: int) -> int:
         elif dep > 0:
             curr += dep
     return curr
+
+
+def still_open(events: List[Event], idx: int) -> str:
+    """The summaries of what was opened and not yet closed before events[idx]."""
+    opened: List[str] = []
+    for event in events[:idx]:
+        if event.depth_xml == -1:
+            opened.append(event.summary_xml or "unknown")
+        elif event.depth_xml and event.depth_xml > 0:
+            del opened[-event.depth_xml:]
+    return " > ".join(opened) or "nothing"
 
 
 def make_flush_package(events: List[Event], upto_idx: int, K: int = 1, neighbor_budget_tokens: int = 0) -> Dict:
@@ -195,17 +211,23 @@ def make_flush_package(events: List[Event], upto_idx: int, K: int = 1, neighbor_
         [f"- id={i} depth={get_dep(i)}  summary={get_sum(i)}" for i in neighbor_idxs],
         neighbor_budget_tokens,
     )
-    target_events = [events[i].xml for i in target_idxs if 0 <= i < len(events)]
+    target_events = [events[i].prompt_xml or events[i].xml for i in target_idxs if 0 <= i < len(events)]
 
     return {
         "target_idxs": target_idxs,
         "neighbor_info": neighbor_info,
         "target_events": target_events,
         "currDepth": compute_curr_depth_upto(events, target_idxs[0]),
+        "stillOpen": still_open(events, target_idxs[0]),
     }
 
 
-def build_instruction(pkg: dict, summary_word_limit: int = 50, thinking: bool = True) -> str:
+def build_inputs(pkg: dict, depth_in_words: bool = False) -> str:
+    """The <inputs> block: earlier answers, the depth, and the event to annotate.
+
+    General models tend to copy a number for the current depth into their
+    answer; `depth_in_words` names what is still open instead.
+    """
     MAX_CHARS = 3000
     truncated_targets = []
 
@@ -228,6 +250,20 @@ def build_instruction(pkg: dict, summary_word_limit: int = 50, thinking: bool = 
         if neighbor_lines else ""
     )
 
+    depth = (
+        f"<still_open>{pkg['stillOpen']}</still_open>" if depth_in_words
+        else f"<curr_depth>{pkg.get('currDepth', 0)}</curr_depth>"
+    )
+    typed = typed_text(pkg["target_events"][0]) if depth_in_words else None
+    if typed:
+        depth += f"\n  <typed>{typed}</typed>"
+    return f"""<inputs>{neighbors_block}
+  {depth}
+  <target_events>\n{targets_xml}\n  </target_events>
+</inputs>"""
+
+
+def build_instruction(pkg: dict, summary_word_limit: int = 50, thinking: bool = True) -> str:
     common_start = (
         COMMON_PREFIX + "\n\n"
         if shared_terminal_prefix_enabled()
@@ -277,10 +313,14 @@ DEPTH SEMANTICS:
 {FEWSHOTS_BLOCK}
 </examples>
 
-<inputs>{neighbors_block}
-  <curr_depth>{pkg.get("currDepth", 0)}</curr_depth>
-  <target_events>\n{targets_xml}\n  </target_events>
-</inputs>"""
+{build_inputs(pkg)}"""
+
+
+def instruction_for(step: StepConfig, pkg: dict, thinking: bool) -> str:
+    """The prompt of the job's style."""
+    if step.prompt_style == "conversation":
+        return build_label_prompt(build_inputs(pkg, depth_in_words=True), step.summary_word_limit)
+    return build_instruction(pkg, step.summary_word_limit, thinking)
 
 
 def parse_depth_summary_pairs(text: str) -> List[Tuple[int, str]]:
@@ -346,7 +386,7 @@ async def _generate_once(client: httpx.AsyncClient, instruction: str, step: Step
             "options": {
                 "temperature": 0.0,
                 "num_predict": step.max_tokens,
-                "repeat_penalty": 1.2,
+                "repeat_penalty": 1.2 if step.prompt_style == "trained" else 1.0,
                 # Ollama defaults to n_threads=1 unless told per request.
                 "num_thread": step.num_thread,
             },
@@ -381,6 +421,9 @@ async def annotate_one(
     event after `upto`, events can be appended while earlier ones are annotated.
     """
     step = step or load_config().steps["annotate"]
+    conversation = step.prompt_style == "conversation"
+    if conversation:
+        step = replace(step, max_tokens=min(step.max_tokens, LABEL_TOKENS))
     success = False
     invalid_response_seen = False
     text = ""
@@ -392,11 +435,11 @@ async def annotate_one(
     # The prompt itself asks for <think>, so it must follow the job's choice too.
     # Other backends have no such switch yet and keep their prompt.
     thinking = step.allow_thinking or step.backend != "llamacpp"
-    base_tokens = estimate_tokens(build_instruction(make_flush_package(events, upto), step.summary_word_limit, thinking))
+    base_tokens = estimate_tokens(instruction_for(step, make_flush_package(events, upto), thinking))
     budget = history_budget(base_tokens, step.output_tokens)
     for attempt_budget in dict.fromkeys([budget, budget // 2, budget // 5, 0]):
         pkg = make_flush_package(events, upto, neighbor_budget_tokens=attempt_budget)
-        instr = build_instruction(pkg, step.summary_word_limit, thinking)
+        instr = instruction_for(step, pkg, thinking)
         try:
             token = subject.set(f"event {upto + 1} · context budget {attempt_budget} tokens")
             target_token = inference_target.set(
@@ -411,18 +454,32 @@ async def annotate_one(
                 success = True
                 break
             invalid_response_seen = True
+        except AnswerTooLong as error:
+            if not conversation:
+                raise
+            invalid_response_seen = True
+            # Models sometimes give the label and then keep writing.
+            if parse_depth_summary_pairs(error.partial):
+                text = error.partial
+                success = True
+                break
         except httpx.HTTPStatusError as e:
             if e.response.status_code in (400, 413) or "context" in e.response.text.lower():
                 continue
             raise
 
     if not success:
-        if invalid_response_seen:
+        if invalid_response_seen and conversation:
+            # One label is not worth the whole job. Say so instead of guessing;
+            # the person can write it in the editor.
+            text = '{"annotation": "No label: the model gave no usable answer.", "depth": 0}'
+        elif invalid_response_seen:
             raise RuntimeError(
                 f"Model 1 returned no valid annotation JSON for event {upto} "
                 "after all attempts."
             )
-        text = '{"annotation": "Event payload too large for context window.", "depth": 0}'
+        else:
+            text = '{"annotation": "Event payload too large for context window.", "depth": 0}'
 
     pairs = parse_depth_summary_pairs(text)
     if not pairs:
