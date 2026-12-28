@@ -68,5 +68,7 @@ test('existing dialog has an unchecked checkbox and sends its value', () => {
   assert.match(code, /\[allowThinking, setAllowThinking\] = useState\(false\)/);
   assert.match(code, /type="checkbox" checked=\{allowThinking\}/);
   assert.match(code, /const options: AnalysisOptions = \{\s*allowThinking,/);
-  assert.match(code, /disabled=\{!allowThinking\}/);
+  // llama.cpp does not read the effort, so the dialog offers it only for Ollama.
+  assert.match(code, /hasEffort = choices\?\.annotate\.backend === 'ollama'/);
+  assert.match(code, /\{hasEffort && \(/);
 });

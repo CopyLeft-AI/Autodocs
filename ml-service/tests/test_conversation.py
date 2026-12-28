@@ -1,5 +1,6 @@
 """Prompt style "conversation": one request covers many lines of a recording."""
 
+import html
 import asyncio
 import json
 import re
@@ -217,9 +218,60 @@ def test_an_endless_label_does_not_fail_the_job(monkeypatch, answer, label):
         asyncio.run(model1.annotate_one([event], 0, None, step("annotate", max_tokens=2000, prompt_style="trained")))
 
 
+def elements(*parts):
+    """("i", keys) gives one key and its echo each, ("o", text) one output."""
+    texts = []
+    for kind, value in parts:
+        for one in (value if kind == "i" else [value]):
+            texts += [f"<user_input>{html.escape(one)}</user_input>", f"<system_output>{html.escape(one)}</system_output>"] if kind == "i" else [f"<system_output>{value}</system_output>"]
+    return [model0.Chunk(ts=str(i), text=text) for i, text in enumerate(texts)]
+
+
 def test_line_numbers_are_read_strictly():
     answer = 'a: "copied\nwith a line break" on line 101\nb: "on line 105" on line 103.\nc: "x" on line 7\nd: "y" on line 999'
-    assert conversation.read_starts(answer, 20) == [0, 2]
+    chunks = elements(*[("o", "text")] * 20)
+    assert conversation.read_starts(answer, chunks, 0, 20) == [0, 2]
+    assert conversation.read_starts(answer, chunks, 5, 20) == [5, 7]
+
+
+def test_an_input_begins_at_its_first_key():
+    """Real answers of Qwen3-8B: the right text, but the line of a later key."""
+    exits = elements(("o", "$ "), ("i", "exit()\n"), ("o", "bye"))
+    # Keys are at 1, 3, 5 ...: line 112 is ")", line 114 is Enter.
+    for line in (102, 106, 112, 114):
+        assert conversation.read_starts(f'the person leaves: "exit()" on line {line}', exits, 0, len(exits)) == [1]
+    # The deleted text belongs to the same input.
+    retyped = elements(("o", "$ "), ("i", [*"nslo", *["[Backspace]"] * 5, *"ip a", "\n"]))
+    assert conversation.read_starts('x: "ip a" on line 126', retyped, 0, len(retyped)) == [1]
+    # Not over Enter, not over a segment the model named, not if the text differs.
+    twice = elements(("i", "ls\nls\n"))
+    assert conversation.read_starts('x: "ls" on line 109', twice, 0, len(twice)) == [6]
+    assert conversation.read_starts('x: "l" on line 101\ny: "ls" on line 103', twice, 0, len(twice)) == [0, 2]
+    assert conversation.read_starts('x: "cat" on line 103', twice, 0, len(twice)) == [2]
+
+
+def test_a_program_that_says_nothing_is_no_segment():
+    chunks = elements(("i", "y\n"), ("o", "$ "), ("i", "\n"))
+    answer = 'a: "y" on line 101\nb: "" on line 104\nc: "$ " on line 105\nd: "" on line 106'
+    assert conversation.read_starts(answer, chunks, 0, len(chunks)) == [0, 4, 5]
+
+
+def test_model_0_does_not_think_in_this_style(monkeypatch):
+    seen = []
+
+    async def answer(client, prompt, step, **options):
+        seen.append((step.allow_thinking, step.output_tokens))
+        return dummy_inference.split_answer(prompt)
+
+    monkeypatch.setattr(conversation, "complete", answer)
+    chunks = chunks_of(recording(*SESSION)[0])
+    thinking = step("boundaries", allow_thinking=True, thinking_tokens=500)
+
+    async def split():
+        return [i async for i, _, new in model0.stream_boundary_decisions(chunks, None, step=thinking) if new]
+
+    assert asyncio.run(split())
+    assert seen and all(not thinks and tokens <= conversation.ANSWER_TOKENS for thinks, tokens in seen)
 
 
 def test_both_models_get_the_same_beginning():
@@ -263,11 +315,52 @@ def event_of(*keys):
     (["[", "A", "]", "\r"], "[A]"),
     (["l", "s", "\x15", "p", "s", "\r"], None),
     (["l", "x", "\b", "s", "\r"], None),
+    ("nslo\x7f\x7f\x7f\x7f\x7fip addr\r", "ip addr"),
+    (["c", "d", "\x03"], None),
     (["\r"], None),
     ([], None),
 ])
 def test_typed_text_is_joined_only_when_it_is_certain(keys, text):
     assert conversation.typed_text(event_of(*keys)) == text
+
+
+@pytest.mark.parametrize("sent, shown", [
+    ("\x7f", "[Backspace]"), ("\x1b[A", "[Up]"), ("\x1bOB", "[Down]"), ("\x1b[1;5C", "[Ctrl+Right]"), ("\x1b[3~", "[Delete]"),
+    ("\x1b[15~", "[F5]"), ("\x1bOP", "[F1]"), ("\x1b[Z", "[Shift+Tab]"), ("\t", "[Tab]"), ("\x03", "[Ctrl+C]"), ("\x1b", "[Esc]"),
+    ("\x1bb", "[Alt+b]"), ("\x1d", "[Ctrl+]]"), ("\x1b[A\x1b[A", "[Up][Up]"), ("a\x7f", "a[Backspace]"),
+    ("[A", "[A"), ("a\tb", "a\tb"), ("\x1b[200~a\x1b[201~", "a"),
+    # Answers of the terminal to a program are no keys.
+    ("\x1b[24;80R", ""), ("\x1b[?62;c", ""), ("\x1b]11;rgb:0000/0000/0000\x07", ""),
+])
+def test_special_keys_have_names(sent, shown):
+    assert parser0.name_keys(parser0.PASTE_MARK_RE.sub("", sent)) == shown
+    if "[" in shown and shown != "[A":
+        assert "".join(parser0.KEY_NAME_RE.findall(shown)) == shown.removeprefix("a")
+
+
+def test_names_of_keys_are_only_for_the_conversation_style():
+    lines = ['{"version": 2}', json.dumps([0.1, "i", "\x1b[A"]), json.dumps([0.2, "i", "\x03"])]
+    assert [e.text for e in parser0.parse_recording(lines, strip_controls=True)] == ["[Up]", "[Ctrl+C]"]
+    assert [e.text for e in parser0.parse_recording(lines)] == ["[A", ""]
+
+
+def test_the_example_for_model_0_is_correct():
+    """Every line of the answer names a line that begins with its text."""
+    example = conversation.prompt_text("model0").partition("### EXAMPLE OF A WHOLE RECORDING\n")[2]
+    lines_part, _, answer = example.partition("### CORRECT ANSWER FOR THIS EXAMPLE\n")
+    elements = re.findall(r'<(\w+) line="(\d+)">(.*?)</\1>', lines_part, re.S)
+    position = {int(number): i for i, (_, number, _) in enumerate(elements)}
+    named = re.findall(r'^[^"]+: "(.*)" on line (\d+)$', answer, re.M)
+    assert len(named) == len(answer.splitlines()) == 14
+    for text, number in named:
+        kind, _, content = elements[position[int(number)]]
+        if kind == "system_output":
+            assert content.startswith(text)
+            continue
+        rest = elements[position[int(number)]:]
+        keys = [c for k, _, c in rest[: next(i for i, (_, _, c) in enumerate(rest) if c == "\n")] if k == "user_input"]
+        event = "".join(f"<user_input>{key}</user_input>" for key in keys)
+        assert (conversation.typed_text(event) or elements[position[int(number)] + 1][2]) == text
 
 
 def test_model_1_gets_the_typed_text():

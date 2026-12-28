@@ -8,7 +8,7 @@ import type { LiveTimeline } from '@/app/lib/editor/live';
 import { ProvenanceBadge } from './ProvenanceBadge';
 
 /** One annotation of a model that is still working: to read, not to edit. */
-export function LiveAnnotationDetails({ sessionId, annotation, timeline, heading }: { sessionId: string; annotation: Annotation; timeline: LiveTimeline; heading?: string }) {
+export function LiveAnnotationDetails({ annotation, timeline, heading }: { annotation: Annotation; timeline: LiveTimeline; heading?: string }) {
   const requests = timeline.requests.get(annotation.id);
   return (
     <div className="space-y-2 text-sm text-foreground">
@@ -17,7 +17,7 @@ export function LiveAnnotationDetails({ sessionId, annotation, timeline, heading
       <p className="whitespace-pre-wrap break-words rounded-lg border border-border bg-background px-3 py-2">{annotation.text}</p>
       <p className="font-mono text-xs text-muted-foreground">{formatTime(annotation.startMs, true)} to {formatTime(annotation.endMs, true)}</p>
       <p className="text-xs text-muted-foreground">{timeline.running ? 'You can edit it when the analysis is finished.' : 'The analysis failed, so this was not saved.'}</p>
-      {requests && <AnnotationInference sessionId={sessionId} annotationId={annotation.id} live={requests} annotationText={annotation.text} />}
+      {requests && <AnnotationInference source={requests} annotationText={annotation.text} />}
     </div>
   );
 }

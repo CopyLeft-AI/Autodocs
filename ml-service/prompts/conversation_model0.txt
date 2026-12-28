@@ -5,111 +5,132 @@ Write one line for each segment and nothing else: in a few words of your own, wh
 
 - List what the person enters only once, at the line of its first key, with the complete text as it is when the input is finished. Never list its other keys, their echoes, or Enter.
 - An echo belongs to the input of the person. Never write that a program shows or repeats what the person enters.
+- Never write that the person types more or that a program shows more. That is no new segment, it belongs to the segment before it. Leave it out.
 - A program can say nothing after an input. Then the next segment follows directly.
 - Copy each line number exactly from the recording. The first and the last line number stand in the heading "### RECORDING".
 - Continue until the last line of the recording. Then stop.
+- If you think before you answer, think briefly. Do not repeat the recording line by line. Look only for the places where an input is finished and where a program begins to speak.
 
 ### EXAMPLE OF A WHOLE RECORDING
 <system_output line="1">demo@faiserver:~$ </system_output>
-<user_input line="2">g</user_input>
-<system_output line="3">g</system_output>
-<user_input line="4">r</user_input>
-<system_output line="5">r</system_output>
-<user_input line="6">e</user_input>
-<system_output line="7">e</system_output>
-<user_input line="8">p</user_input>
-<system_output line="9">p</system_output>
-<user_input line="10"> </user_input>
-<system_output line="11"> </system_output>
-<user_input line="12">d</user_input>
-<system_output line="13">d</system_output>
-<user_input line="14">i</user_input>
-<system_output line="15">i</system_output>
-<user_input line="16">s</user_input>
-<system_output line="17">s</system_output>
-<user_input line="18">k</user_input>
-<system_output line="19">k</system_output>
-<user_input line="20"> </user_input>
-<system_output line="21"> </system_output>
-<user_input line="22">b</user_input>
-<system_output line="23">b</system_output>
-<user_input line="24"><DEL></user_input>
-<user_input line="26">a</user_input>
-<system_output line="27">a</system_output>
-<user_input line="28">p</user_input>
-<system_output line="29">p</system_output>
-<user_input line="30">p</user_input>
-<system_output line="31">p</system_output>
-<user_input line="32">.</user_input>
-<system_output line="33">.</system_output>
-<user_input line="34">l</user_input>
-<system_output line="35">l</system_output>
-<user_input line="36">o</user_input>
-<system_output line="37">o</system_output>
-<user_input line="38">g</user_input>
-<system_output line="39">g</system_output>
-<user_input line="40">
+<user_input line="2">c</user_input>
+<system_output line="3">c</system_output>
+<user_input line="4">a</user_input>
+<system_output line="5">a</system_output>
+<user_input line="6">t</user_input>
+<system_output line="7">t</system_output>
+<user_input line="8">[Backspace]</user_input>
+<user_input line="10">[Backspace]</user_input>
+<user_input line="12">[Backspace]</user_input>
+<user_input line="14">g</user_input>
+<system_output line="15">g</system_output>
+<user_input line="16">r</user_input>
+<system_output line="17">r</system_output>
+<user_input line="18">e</user_input>
+<system_output line="19">e</system_output>
+<user_input line="20">p</user_input>
+<system_output line="21">p</system_output>
+<user_input line="22"> </user_input>
+<system_output line="23"> </system_output>
+<user_input line="24">d</user_input>
+<system_output line="25">d</system_output>
+<user_input line="26">i</user_input>
+<system_output line="27">i</system_output>
+<user_input line="28">s</user_input>
+<system_output line="29">s</system_output>
+<user_input line="30">k</user_input>
+<system_output line="31">k</system_output>
+<user_input line="32"> </user_input>
+<system_output line="33"> </system_output>
+<user_input line="34">a</user_input>
+<system_output line="35">a</system_output>
+<user_input line="36">p</user_input>
+<system_output line="37">p</system_output>
+<user_input line="38">p</user_input>
+<system_output line="39">p</system_output>
+<user_input line="40">.</user_input>
+<system_output line="41">.</system_output>
+<user_input line="42">l</user_input>
+<system_output line="43">l</system_output>
+<user_input line="44">o</user_input>
+<system_output line="45">o</system_output>
+<user_input line="46">g</user_input>
+<system_output line="47">g</system_output>
+<user_input line="48">
 </user_input>
-<system_output line="41">
+<system_output line="49">
 
 </system_output>
-<system_output line="42">error: disk full
+<system_output line="50">error: disk full
 </system_output>
-<system_output line="43">error: disk slow
+<system_output line="51">error: disk slow
 </system_output>
-<system_output line="44">demo@faiserver:~$ </system_output>
-<user_input line="45">c</user_input>
-<system_output line="46">c</system_output>
-<user_input line="47">a</user_input>
-<system_output line="48">a</system_output>
-<user_input line="49">l</user_input>
-<system_output line="50">l</system_output>
-<user_input line="51">c</user_input>
-<system_output line="52">c</system_output>
-<user_input line="53">
+<system_output line="52">demo@faiserver:~$ </system_output>
+<user_input line="53">[Up]</user_input>
+<system_output line="54">grep disk app.log</system_output>
+<user_input line="55">
 </user_input>
-<system_output line="54">
+<system_output line="56">
 
 </system_output>
-<system_output line="55">calc> </system_output>
-<user_input line="56">3</user_input>
-<system_output line="57">calc> 3</system_output>
-<user_input line="58">*</user_input>
-<system_output line="59">calc> 3*</system_output>
-<user_input line="60">4</user_input>
-<system_output line="61">calc> 3*4</system_output>
-<user_input line="62">
+<system_output line="57">error: disk slow
+</system_output>
+<system_output line="58">demo@faiserver:~$ </system_output>
+<user_input line="59">c</user_input>
+<system_output line="60">c</system_output>
+<user_input line="61">a</user_input>
+<system_output line="62">a</system_output>
+<user_input line="63">l</user_input>
+<system_output line="64">l</system_output>
+<user_input line="65">c</user_input>
+<system_output line="66">c</system_output>
+<user_input line="67">
 </user_input>
-<system_output line="63">
+<system_output line="68">
 
 </system_output>
-<system_output line="64">12
-</system_output>
-<system_output line="65">calc> </system_output>
-<user_input line="66">q</user_input>
-<system_output line="67">calc> q</system_output>
-<user_input line="68">u</user_input>
-<system_output line="69">calc> qu</system_output>
-<user_input line="70">i</user_input>
-<system_output line="71">calc> qui</system_output>
-<user_input line="72">t</user_input>
-<system_output line="73">calc> quit</system_output>
-<user_input line="74">
+<system_output line="69">calc> </system_output>
+<user_input line="70">3</user_input>
+<system_output line="71">calc> 3</system_output>
+<user_input line="72">*</user_input>
+<system_output line="73">calc> 3*</system_output>
+<user_input line="74">4</user_input>
+<system_output line="75">calc> 3*4</system_output>
+<user_input line="76">
 </user_input>
-<system_output line="75">
+<system_output line="77">
 
 </system_output>
-<system_output line="76">demo@faiserver:~$ </system_output>
+<system_output line="78">12
+</system_output>
+<system_output line="79">calc> </system_output>
+<user_input line="80">q</user_input>
+<system_output line="81">calc> q</system_output>
+<user_input line="82">u</user_input>
+<system_output line="83">calc> qu</system_output>
+<user_input line="84">i</user_input>
+<system_output line="85">calc> qui</system_output>
+<user_input line="86">t</user_input>
+<system_output line="87">calc> quit</system_output>
+<user_input line="88">
+</user_input>
+<system_output line="89">
+
+</system_output>
+<system_output line="90">demo@faiserver:~$ </system_output>
 
 ### CORRECT ANSWER FOR THIS EXAMPLE
 the shell waits: "demo@faiserver:~$" on line 1
 the person searches a log file for disk problems: "grep disk app.log" on line 2
-the program finds two lines: "error: disk full" on line 42
-the shell waits again: "demo@faiserver:~$" on line 44
-the person starts a calculator: "calc" on line 45
-the calculator waits: "calc>" on line 55
-the person asks for a calculation: "3*4" on line 56
-the calculator answers: "12" on line 64
-the calculator waits again: "calc>" on line 65
-the person leaves the calculator: "quit" on line 66
-the shell waits again: "demo@faiserver:~$" on line 76
+the program finds two lines: "error: disk full" on line 50
+the shell waits again: "demo@faiserver:~$" on line 52
+the person repeats the search: "grep disk app.log" on line 53
+the program finds one line: "error: disk slow" on line 57
+the shell waits again: "demo@faiserver:~$" on line 58
+the person starts a calculator: "calc" on line 59
+the calculator waits: "calc>" on line 69
+the person asks for a calculation: "3*4" on line 70
+the calculator answers: "12" on line 78
+the calculator waits again: "calc>" on line 79
+the person leaves the calculator: "quit" on line 80
+the shell waits again: "demo@faiserver:~$" on line 90
