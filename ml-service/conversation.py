@@ -30,6 +30,7 @@ from config import StepConfig
 from context_window import context_tokens, estimate_tokens
 from inference_retry import InferenceTarget, inference_target, run_inference, subject
 from llamacpp_chat import AnswerTooLong, chat_completion as llama_chat_completion
+from parser0 import KEY_NAME_RE
 
 PROMPTS = Path(__file__).with_name("prompts")
 # The first line of a request has this number. The example in the prompt counts
@@ -50,15 +51,13 @@ SMALLEST_PART = 10
 _TIMESTAMP = re.compile(r'timestamp="[^"]*"')
 _ELEMENT = re.compile(r"(<[^>]*>)(.*)(</\w+>)", re.DOTALL)
 _KEY = re.compile(r"<user_input\b[^>/]*>([^<]*)</user_input>")
-_EMPTY_KEY = re.compile(r"<user_input\b[^>]*/>")
-_CUT_ESCAPE = re.compile(r"[\[O][0-9;]*[A-Za-z~]")
 _START = re.compile(r"\bon line (\d+)[ .]*$", re.MULTILINE)
 
 
 @lru_cache(maxsize=None)
 def prompt_text(name: str) -> str:
-    """One prompt file; <DEL> in it stands for the invisible backspace key."""
-    return (PROMPTS / f"conversation_{name}.txt").read_text(encoding="utf-8").strip().replace("<DEL>", "\x7f")
+    """One prompt file."""
+    return (PROMPTS / f"conversation_{name}.txt").read_text(encoding="utf-8").strip()
 
 
 def is_blank(chunk) -> bool:
@@ -222,22 +221,19 @@ def typed_text(event_xml: str) -> Optional[str]:
     """What the person entered in one event, written side by side.
 
     Models misread text that arrives as one element per key. Only plain text,
-    pasted lines and backspaces are joined, as every terminal does. With other special keys
-    (arrows, Tab, Ctrl) the result would be a guess, so there is none.
+    pasted lines and backspaces are joined, as every terminal does. With other
+    special keys (arrows, Tab, Ctrl) the result would be a guess, so there is none.
     """
-    parts = [html.unescape(key) for key in _KEY.findall(event_xml)]
-    # The parser drops control characters: Ctrl+U leaves an empty element, and
-    # an arrow key only the end of its escape sequence.
-    if _EMPTY_KEY.search(event_xml) or any(_CUT_ESCAPE.fullmatch(part) for part in parts):
-        return None
     text: List[str] = []
-    for key in "".join(parts).rstrip("\r\n"):
-        if key == "\x7f":
-            del text[-1:]
-        elif key.isprintable() or key in "\r\n":
-            text.append(key)
-        else:
+    for element in _KEY.findall(event_xml):
+        content = html.unescape(element)
+        names = KEY_NAME_RE.findall(content)
+        if any(name != "[Backspace]" for name in names):
             return None
+        for position, part in enumerate(KEY_NAME_RE.split(content)):
+            if position:
+                del text[-1:]
+            text.extend(part)
     return shorten("".join(text).strip(), TYPED_CHARS) or None
 
 

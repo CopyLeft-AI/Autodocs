@@ -43,7 +43,7 @@ def run(step_name, allow, *, stream, content="1.0 old event"):
     return asyncio.run(call()), sent
 
 
-@pytest.mark.parametrize("name, stream, answer, budget", [("boundaries", False, 32, 500), ("annotate", True, 2000, 800)])
+@pytest.mark.parametrize("name, stream, answer, budget", [("boundaries", False, 32, 1000), ("annotate", True, 2000, 800)])
 def test_thinking_gets_its_own_budget_on_top_of_the_answer(name, stream, answer, budget):
     result, sent = run(name, True, stream=stream)
     assert result == "1.0 old event"
