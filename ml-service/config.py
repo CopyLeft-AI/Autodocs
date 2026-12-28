@@ -32,7 +32,7 @@ LOCATIONS = ("auto", "local", "remote")
 PROMPT_STYLES = ("trained", "conversation")
 # Default for the most thinking tokens one llama.cpp request may use, on top of
 # max_tokens. Small enough for a 6144-token context and a slow server.
-THINKING_TOKENS = {"boundaries": 1000, "annotate": 800}
+THINKING_TOKENS = {"boundaries": 500, "annotate": 800}
 
 DEFAULT_URLS = {
     "ollama": "http://127.0.0.1:11434",

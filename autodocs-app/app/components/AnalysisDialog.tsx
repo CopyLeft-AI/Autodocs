@@ -104,7 +104,7 @@ export function AnalysisDialog({ sessionId, title, onAnnotateManually, onStarted
                 <span>
                   <span className="block font-medium">Allow thinking</span>
                   <span className="mt-1 block text-xs text-muted-foreground">
-                    Off by default. With llama.cpp, both models then think before they answer, up to the limit set on the server. This takes longer.
+                    Off by default. With llama.cpp, the model then thinks before it describes an event, up to the limit set on the server. This takes longer. Finding the events works better without thinking.
                   </span>
                 </span>
               </label>
