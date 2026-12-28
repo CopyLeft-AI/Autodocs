@@ -57,6 +57,9 @@ export function AnalysisDialog({ sessionId, title, onAnnotateManually, onStarted
       .catch((error: unknown) => setErrorMessage(messageOf(error)));
   }, []);
 
+  // Only Ollama reads the effort; llama.cpp thinks up to its own limit.
+  const hasEffort = choices?.annotate.backend === 'ollama';
+
   const start = async () => {
     setStarting(true);
     setErrorMessage(null);
@@ -65,7 +68,7 @@ export function AnalysisDialog({ sessionId, title, onAnnotateManually, onStarted
       ...(boundaryModel.trim() && { boundaryModel: boundaryModel.trim() }),
       ...(annotateModel.trim() && { annotateModel: annotateModel.trim() }),
       ...(wordLimit && { summaryWordLimit: Number(wordLimit) }),
-      ...(effort && { reasoningEffort: effort as AnalysisOptions['reasoningEffort'] }),
+      ...(hasEffort && effort && { reasoningEffort: effort as AnalysisOptions['reasoningEffort'] }),
     };
     try {
       const started = await request<{ job?: MlJobStatus }>('POST', `/api/terminal-sessions/${sessionId}/analysis`, { options });
@@ -105,17 +108,19 @@ export function AnalysisDialog({ sessionId, title, onAnnotateManually, onStarted
                   </span>
                 </span>
               </label>
-              <div className="grid grid-cols-2 gap-3">
+              <div className={hasEffort ? 'grid grid-cols-2 gap-3' : ''}>
                 <label className="block space-y-1">
                   <span className="text-sm">Longest description (words)</span>
                   <input type="number" min={5} max={500} value={wordLimit} placeholder="Default" onChange={(event) => setWordLimit(event.target.value)} className={field} />
                 </label>
-                <label className="block space-y-1">
-                  <span className="text-sm">Reasoning effort</span>
-                  <select value={effort} onChange={(event) => setEffort(event.target.value)} disabled={!allowThinking} className={field}>
-                    <option value="">Default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
-                  </select>
-                </label>
+                {hasEffort && (
+                  <label className="block space-y-1">
+                    <span className="text-sm">Reasoning effort</span>
+                    <select value={effort} onChange={(event) => setEffort(event.target.value)} className={field}>
+                      <option value="">Default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
+                    </select>
+                  </label>
+                )}
               </div>
             </>
           )}

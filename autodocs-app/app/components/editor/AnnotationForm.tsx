@@ -121,7 +121,7 @@ export function AnnotationForm({ annotation, sessionId, actions, readOnly, timeM
           </div>
         </div>
       )}
-      {annotation.origin === 'ai' && <AnnotationInference sessionId={sessionId} annotationId={annotation.id} live={null} annotationText={annotation.text} />}
+      {annotation.origin === 'ai' && <AnnotationInference source={{ sessionId, annotationId: annotation.id }} annotationText={annotation.text} />}
       <div className="grid grid-cols-2 gap-2">
         <TimeField label="Start" value={annotation.startMs} timeMs={timeMs} readOnly={readOnly} onCommit={(value) => setTimes(value, Math.max(value, annotation.endMs))} />
         <TimeField label="End" value={annotation.endMs} timeMs={timeMs} readOnly={readOnly} onCommit={(value) => setTimes(Math.min(value, annotation.startMs), value)} />

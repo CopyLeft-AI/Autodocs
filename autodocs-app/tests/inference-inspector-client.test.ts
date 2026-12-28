@@ -152,6 +152,6 @@ test('annotation selection and session ID are connected', () => {
   const view = readFileSync(new URL('../app/components/editor/SessionEditorView.tsx',import.meta.url),'utf8');
   assert.match(form, /annotation\.origin === 'ai'/);
   assert.match(form, /<AnnotationInference\b/);
-  assert.match(form, /sessionId=\{sessionId\}/);
+  assert.match(form, /source=\{\{ sessionId, annotationId: annotation\.id \}\}/);
   assert.match(view, /<AnnotationForm\s+sessionId=\{session\.id\}/);
 });
