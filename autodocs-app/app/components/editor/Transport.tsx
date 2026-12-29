@@ -1,6 +1,6 @@
 "use client";
 
-import { mdiAlphaACircleOutline, mdiAlphaBCircleOutline, mdiClockTimeFourOutline, mdiPause, mdiPlay, mdiSkipBackward, mdiSkipForward, mdiSkipNext, mdiSkipPrevious, mdiTagPlusOutline } from '@mdi/js';
+import { mdiAlphaACircleOutline, mdiAlphaECircleOutline, mdiClockTimeFourOutline, mdiPause, mdiPlay, mdiSkipBackward, mdiSkipForward, mdiSkipNext, mdiSkipPrevious, mdiTagPlusOutline } from '@mdi/js';
 import { useState } from 'react';
 import { MdiIcon } from '@/app/components/MdiIcon';
 import { formatTime, parseTime } from '@/app/lib/editor/timeline';
@@ -35,7 +35,7 @@ function Button({ icon, label, onClick, children, disabled }: { icon: string; la
   );
 }
 
-/** Playback controls and the A-B marking buttons. */
+/** Playback controls and the A-E marking buttons. */
 export function Transport({ playback, durationMs, rangeA, rangeB, readOnly, seeking, actions }: TransportProps) {
   const [target, setTarget] = useState('');
   const parsed = parseTime(target);
@@ -62,9 +62,9 @@ export function Transport({ playback, durationMs, rangeA, rangeB, readOnly, seek
       </select>
       {!readOnly && (
         <span className="flex items-center gap-1 border-l border-border pl-1">
-          <Button icon={mdiAlphaACircleOutline} label="Set marker A at the playhead (A)" onClick={actions.setA}>{rangeA === null ? undefined : formatTime(rangeA, true)}</Button>
-          <Button icon={mdiAlphaBCircleOutline} label="Set marker B at the playhead (B)" onClick={actions.setB}>{rangeB === null ? undefined : formatTime(rangeB, true)}</Button>
-          <button type="button" onClick={actions.create} title="Create an annotation from A to B (C)" className="inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-sm text-primary-foreground">
+          <Button icon={mdiAlphaACircleOutline} label="Set start of event (Shift+A)" onClick={actions.setA}>{rangeA === null ? undefined : formatTime(rangeA, true)}</Button>
+          <Button icon={mdiAlphaECircleOutline} label="Set end of event (Shift+E)" onClick={actions.setB}>{rangeB === null ? undefined : formatTime(rangeB, true)}</Button>
+          <button type="button" onClick={actions.create} title="Create an annotation from A to E (C)" className="inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-sm text-primary-foreground">
             <MdiIcon path={mdiTagPlusOutline} size={18} /> Annotate
           </button>
         </span>

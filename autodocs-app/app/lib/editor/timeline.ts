@@ -92,6 +92,11 @@ export function neighbourKeyframe(annotations: Annotation[], timeMs: number, dir
   return (direction === 1 ? frames.find((time) => time > timeMs) : frames.findLast((time) => time < timeMs)) ?? null;
 }
 
+/** When the last thing in a range happened; its end when the recording has nothing there. */
+export function lastItemTime(events: Pick<CastEvent, 'timeMs'>[], { startMs, endMs }: { startMs: number; endMs: number }): number {
+  return events.findLast((event) => event.timeMs >= startMs && event.timeMs <= endMs)?.timeMs ?? endMs;
+}
+
 /** The annotation of a layer at `timeMs`; the latest-starting one when several overlap. */
 export function annotationAt(annotations: Annotation[], layerId: string, timeMs: number): Annotation | null {
   return annotations

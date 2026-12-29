@@ -13,7 +13,7 @@ export type TimelineMode = 'cursor' | 'select' | 'pan' | 'zoom';
 
 const MODES: Array<{ id: TimelineMode; label: string; icon: string }> = [
   { id: 'cursor', label: 'Pointer: seek, select, move and resize annotations', icon: mdiCursorDefault },
-  { id: 'select', label: 'Select a range: drag to set A and B', icon: mdiSelectDrag },
+  { id: 'select', label: 'Select a range: drag to set A and E', icon: mdiSelectDrag },
   { id: 'pan', label: 'Pan: drag to scroll', icon: mdiPan },
   { id: 'zoom', label: 'Zoom: click to zoom in, Ctrl+click to zoom out', icon: mdiMagnifyPlusOutline },
 ];
@@ -50,7 +50,7 @@ interface Drag {
   annotation?: Annotation;
 }
 
-/** Layers of annotations on a zoomable time axis, with the playhead and the A-B range. */
+/** Layers of annotations on a zoomable time axis, with the playhead and the A-E range. */
 export function Timeline(properties: TimelineProps) {
   const { durationMs, timeMs, isPlaying, layers, annotations, activeLayerId, selectedId, rangeA, rangeB, readOnly } = properties;
   const [mode, setMode] = useState<TimelineMode>('cursor');
@@ -283,7 +283,7 @@ export function Timeline(properties: TimelineProps) {
             <div className="pointer-events-none absolute inset-y-0 bg-white/10" style={{ left: timeToPixel(current, rangeA), width: timeToPixel(current, rangeB) - timeToPixel(current, rangeA) }} />
           )}
           {marker(rangeA, 'bg-red-400', 'A')}
-          {marker(rangeB, 'bg-green-400', 'B')}
+          {marker(rangeB, 'bg-green-400', 'E')}
           <div className="pointer-events-none absolute inset-y-0 z-30 w-0.5 bg-amber-300" style={{ left: timeToPixel(current, timeMs) }} />
         </div>
       </div>
