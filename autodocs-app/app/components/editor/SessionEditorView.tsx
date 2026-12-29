@@ -114,7 +114,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
   const openLive = live.find((timeline) => timeline.layer.id === layerId);
   const liveOfSelected = live.find((timeline) => timeline.layer.id === selected?.layerId);
   const hasMarkers = rangeA !== null && rangeB !== null && rangeB > rangeA;
-  // What "the selected event" means: the selected annotation, otherwise A to B.
+  // What "the selected event" means: the selected annotation, otherwise A to E.
   const range = selected ? { startMs: selected.startMs, endMs: selected.endMs } : hasMarkers ? { startMs: rangeA, endMs: rangeB } : null;
   const focus = focusing ? range : null;
   const events = useMemo(
@@ -251,6 +251,10 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
     focus: toggleFocus,
     eventStart: () => { const target = selected ?? underPlayhead; if (target) jumpToStart(target); },
     eventEnd: () => { const target = selected ?? underPlayhead; if (target) jumpToLastItem(target); },
+    nextEntry: () => {
+      const next = recording?.events.find((event) => event.timeMs > timeMs);
+      if (next) { pause(); seek(next.timeMs); }
+    },
     help: () => setDialog('shortcuts'),
     escape: () => { setSelectedId(null); setFocusing(false); setConfirmingDelete(false); setRangeA(null); setRangeB(null); setSeeking(false); },
   };
@@ -314,7 +318,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
         </p>
       )}
       {session.recordingSource === 'reconstructed' && <p className="text-xs text-amber-300">The original file was not kept for this older session. The replay is rebuilt from its stored events, without colours or exact layout.</p>}
-      {emptyAt === timeMs && !hasMarkers && <p role="alert" className="text-xs text-amber-200">The range is empty. Move the playhead, or set markers A and B apart, then annotate.</p>}
+      {emptyAt === timeMs && !hasMarkers && <p role="alert" className="text-xs text-amber-200">The range is empty. Move the playhead, or set markers A and E apart, then annotate.</p>}
       {ownJobs.length > 0 && (
         // Progress scrolls in its own box, so that the editor stays usable while a model runs.
         <div className="max-h-[20vh] shrink-0 space-y-2 overflow-y-auto">
@@ -338,7 +342,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
               <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={hideMuted} onChange={(event) => setHideMuted(event.target.checked)} /> Hide the rest completely</label>
             )}
             {range && recording && <button type="button" onClick={() => play(range.startMs, range.endMs)} className={headerButton}>Play this event</button>}
-            {focusing && !range && <span className="text-xs text-muted-foreground">Select an annotation or set A and B.</span>}
+            {focusing && !range && <span className="text-xs text-muted-foreground">Select an annotation or set A and E.</span>}
           </div>
         </section>
 
@@ -356,11 +360,11 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
               ? <AnnotationForm sessionId={session.id} key={selected.id} annotation={selected} actions={actions} readOnly={readOnly} timeMs={timeMs} durationMs={durationMs} textReference={textReference} confirmingDelete={confirmingDelete} onAskDelete={setConfirmingDelete} onDelete={removeSelected} />
               : <div className="space-y-3 text-sm text-muted-foreground">
                   {openLive && <LiveAnnotationDetails annotation={openLive.annotations.at(-1)!} timeline={openLive} heading={`Newest of ${openLive.annotations.length}`} />}
-                  <p>{readOnly ? 'Select an annotation on the timeline to read it.' : 'Select an annotation on the timeline, or mark a new one: A where it starts, B where it ends, then C.'}</p>
+                  <p>{readOnly ? 'Select an annotation on the timeline to read it.' : 'Select an annotation on the timeline, or mark a new one: Shift+A where it starts, Shift+E where it ends, then C.'}</p>
                   <ProvenanceLegend />
                 </div>)}
             {tab === 'list' && <AnnotationList key={layerId} annotations={layerAnnotations} selectedId={selectedId} follow={layerIsLive} onSelect={jumpToLastItem} onSeekToStart={jumpToStart} />}
-            {tab === 'content' && (range ? <EventContent events={events} /> : <p className="text-sm text-muted-foreground">Select an annotation or set A and B to see its terminal content.</p>)}
+            {tab === 'content' && (range ? <EventContent events={events} /> : <p className="text-sm text-muted-foreground">Select an annotation or set A and E to see its terminal content.</p>)}
             {tab === 'history' && <HistoryList base={editor.base} revision={editor.revision} />}
           </div>
         </aside>

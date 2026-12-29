@@ -58,16 +58,23 @@ describe('navigation', () => {
 });
 
 describe('shortcuts', () => {
-  const press = (key: string, ctrlKey = false) => commandFor({ key, ctrlKey, metaKey: false, altKey: false });
-  test('keep the earlier annotator keys and leave browser shortcuts alone', () => {
-    expect([press('A'), press('c'), press(' '), press('End'), press('ArrowLeft', true), press('ArrowUp')]).toEqual(['setA', 'create', 'toggle', 'toEnd', 'inactivityBack', 'previousKeyframe']);
-    expect([press('c', true), press('s', true), press('ArrowLeft'), press('x')]).toEqual([null, null, null, null]);
+  const press = (key: string, { ctrlKey = false, shiftKey = false } = {}) => commandFor({ key, ctrlKey, shiftKey, metaKey: false, altKey: false });
+  const ctrlKey = true;
+  const shiftKey = true;
+  test('keep most earlier annotator keys and leave browser shortcuts alone', () => {
+    expect([press('A', { shiftKey }), press('c'), press(' '), press('End'), press('ArrowLeft', { ctrlKey }), press('ArrowUp')]).toEqual(['setA', 'create', 'toggle', 'toEnd', 'inactivityBack', 'previousKeyframe']);
+    expect([press('c', { ctrlKey }), press('s', { ctrlKey }), press('ArrowLeft'), press('x')]).toEqual([null, null, null, null]);
+  });
+
+  test('small a and e go to the start and end, capitals set them, whatever Caps Lock says', () => {
+    expect([press('a'), press('e'), press('A', { shiftKey }), press('E', { shiftKey }), press('C', { shiftKey })]).toEqual(['eventStart', 'eventEnd', 'setA', 'setB', 'create']);
+    expect([press('A'), press('a', { shiftKey })]).toEqual(['eventStart', 'setA']);
   });
 
   test('the help lists every key that does something', () => {
-    expect([press('q'), press('E'), press('?')]).toEqual(['eventStart', 'eventEnd', 'help']);
-    const single = ['a', 'b', 'c', 'e', 'f', 'q', 's', '?', ' ', 'End', 'Delete', 'ArrowUp', 'ArrowDown', 'Escape'].map((key) => press(key));
-    const used = [...single, press('ArrowLeft', true), press('ArrowRight', true)];
+    expect([press('?', { shiftKey }), press('.')]).toEqual(['help', 'nextEntry']);
+    const single = ['a', 'c', 'e', 'f', 's', '.', '?', ' ', 'End', 'Delete', 'ArrowUp', 'ArrowDown', 'Escape'].map((key) => press(key));
+    const used = [...single, press('A', { shiftKey }), press('E', { shiftKey }), press('ArrowLeft', { ctrlKey }), press('ArrowRight', { ctrlKey })];
     expect(used).not.toContain(null);
     expect(new Set<string | null>(SHORTCUTS.flatMap((entry) => entry.commands))).toEqual(new Set<string | null>(used));
   });

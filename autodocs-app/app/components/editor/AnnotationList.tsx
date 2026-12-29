@@ -54,7 +54,7 @@ export function AnnotationList({ annotations, selectedId, follow = false, onSele
         ))}
         <li ref={end} aria-hidden="true" className="h-px" />
       </ol>
-      {menu && <ContextMenu x={menu.x} y={menu.y} label="Seek to start of event (Q)" onChoose={() => onSeekToStart(menu.annotation)} onClose={closeMenu} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} label="Seek to start of event (a)" onChoose={() => onSeekToStart(menu.annotation)} onClose={closeMenu} />}
     </>
   );
 }
