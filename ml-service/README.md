@@ -179,8 +179,11 @@ The rules are plain language in `prompts/`:
 - `conversation_inside.txt`: find smaller groups inside a group.
 
 Model 1 also gets the text of an input in one piece, with backspaces applied as
-every terminal does. With other special keys (arrows, Tab, Ctrl) it reads the
-keys itself.
+every terminal does. With other special keys (arrows, Tab) only the terminal
+knows the result. `input_line.py` reads the finished line from what the terminal
+showed at Enter: two times Up can bring back `ip addr`. When this is not certain,
+for example in a wrapped line, Model 1 reads the keys itself. Text that is not
+shown, such as a password, is never part of it.
 
 Edit these files to change the behaviour; restart the service afterwards.
 

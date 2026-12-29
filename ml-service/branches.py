@@ -25,7 +25,7 @@ import httpx
 from config import StepConfig
 from context_window import context_tokens, estimate_tokens
 from conversation import (
-    ANSWER_TOKENS, FIRST_LINE, TEMPLATE_TOKENS, _is_too_long, complete, finishes_input, prompt_text, typed_text,
+    ANSWER_TOKENS, FIRST_LINE, TEMPLATE_TOKENS, _is_too_long, complete, entered_line, finishes_input, prompt_text, typed_text,
 )
 from inference_retry import InferenceTarget, inference_target, run_inference, subject
 from llamacpp_chat import AnswerTooLong
@@ -68,6 +68,8 @@ class Branch:
 
 def _act(event_xml: str) -> str:
     """Who acts, and how the text begins."""
+    if entered := entered_line(event_xml):
+        return f'person "{shorten(entered, TEXT_CHARS)}[Enter]"'
     lines = event_lines(event_xml)
     typed = [line.text for line in lines if line.person]
     if not typed:

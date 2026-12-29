@@ -20,7 +20,7 @@ from cloudtemple import chat_completion
 from llamacpp_chat import AnswerTooLong, chat_completion as llama_chat_completion
 from inference_retry import InferenceTarget, inference_target
 from inference_retry import IncompleteInferenceResponse, run_inference, subject
-from conversation import LABEL_TOKENS, TYPED_CHARS, build_label_prompt, finishes_input, input_line, shorten, typed_text
+from conversation import LABEL_TOKENS, TYPED_CHARS, build_label_prompt, entered_line, finishes_input, input_line, shorten, typed_text
 from reading import as_xml, event_lines
 from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from config import StepConfig, load_config
@@ -274,6 +274,10 @@ def build_inputs(pkg: dict, depth_in_words: bool = False) -> str:
         else f"<curr_depth>{pkg.get('currDepth', 0)}</curr_depth>"
     )
     typed = typed_text(pkg["target_events"][0]) if depth_in_words else None
+    # With keys such as Up or Tab only the terminal knows the line.
+    entered = entered_line(pkg["target_events"][0]) if depth_in_words else None
+    if entered and input_line((pkg.get("inputBefore") or "") + pkg["target_events"][0]) is None:
+        depth += f"\n  <finished_line>{entered}</finished_line>"
     if typed:
         depth += f"\n  <typed>{typed}</typed>"
     if depth_in_words and pkg.get("inputBefore"):
