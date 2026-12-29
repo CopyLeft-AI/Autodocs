@@ -1,7 +1,7 @@
 "use client";
 
 import { mdiDownload } from '@mdi/js';
-import { IconArrowLeft, IconFocus2, IconLoader2, IconShare, IconSparkles, IconTrash } from '@tabler/icons-react';
+import { IconArrowLeft, IconFocus2, IconKeyboard, IconLoader2, IconShare, IconSparkles, IconTrash } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -26,6 +26,7 @@ import { HistoryList } from './HistoryList';
 import { LiveAnnotationDetails, LiveAnnotations } from './LiveAnnotations';
 import { ProvenanceLegend } from './ProvenanceBadge';
 import { ShareDialog } from './ShareDialog';
+import { ShortcutsDialog } from './ShortcutsDialog';
 import { TerminalView } from './TerminalView';
 import { Timeline } from './Timeline';
 import { Transport, type TransportActions } from './Transport';
@@ -73,7 +74,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
   const [focusing, setFocusing] = useState(false);
   const [hideMuted, setHideMuted] = useState(false);
   const [tab, setTab] = useState<Tab>('annotation');
-  const [dialog, setDialog] = useState<'analysis' | 'share' | 'delete' | null>(null);
+  const [dialog, setDialog] = useState<'analysis' | 'share' | 'delete' | 'shortcuts' | null>(null);
   const [seeking, setSeeking] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [resumedAt, setResumedAt] = useState<number | null>(null);
@@ -167,8 +168,8 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
     setTab((current) => (current === 'history' ? 'annotation' : current));
   }, []);
 
-  /** Selecting from a list also moves there. */
-  const jumpTo = (annotation: Annotation) => { select(annotation); pause(); seek(focusing ? annotation.endMs : annotation.startMs); };
+  /** Moving to an event also selects it. Its last item shows the terminal when the event was finished. */
+  const jumpToStart = (annotation: Annotation) => { select(annotation); pause(); seek(annotation.startMs); };
   const jumpToLastItem = (annotation: Annotation) => { select(annotation); pause(); seek(lastItemTime(recording?.events ?? [], annotation)); };
 
   const create = async () => {
@@ -248,6 +249,9 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
     nextKeyframe: () => transport.keyframe(1),
     seek: () => setSeeking(true),
     focus: toggleFocus,
+    eventStart: () => { const target = selected ?? underPlayhead; if (target) jumpToStart(target); },
+    eventEnd: () => { const target = selected ?? underPlayhead; if (target) jumpToLastItem(target); },
+    help: () => setDialog('shortcuts'),
     escape: () => { setSelectedId(null); setFocusing(false); setConfirmingDelete(false); setRangeA(null); setRangeB(null); setSeeking(false); },
   };
   const commands = useRef(run);
@@ -285,6 +289,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
           : <span role="status" className={`text-xs ${editor.saveState === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}>{editor.saveState === 'saving' ? 'Saving…' : editor.saveState === 'failed' ? 'Last change not saved' : editor.saveState === 'unsaved' ? 'Not saved yet' : 'All changes saved'}</span>}
         {!readOnly && session.recordingSource !== 'missing' && <button type="button" onClick={() => setDialog('analysis')} className={headerButton}><IconSparkles size={16} /> Run a model</button>}
         <InferenceLog jobs={ownJobs} />
+        <button type="button" onClick={() => setDialog('shortcuts')} title="Keyboard shortcuts (?)" className={headerButton}><IconKeyboard size={16} /> Shortcuts</button>
         {session.access.isOwner && <button type="button" onClick={() => setDialog('share')} className={headerButton}><IconShare size={16} /> Share</button>}
         {session.recordingSource !== 'missing' && (
           <>
@@ -354,7 +359,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
                   <p>{readOnly ? 'Select an annotation on the timeline to read it.' : 'Select an annotation on the timeline, or mark a new one: A where it starts, B where it ends, then C.'}</p>
                   <ProvenanceLegend />
                 </div>)}
-            {tab === 'list' && <AnnotationList key={layerId} annotations={layerAnnotations} selectedId={selectedId} follow={layerIsLive} onSelect={jumpTo} onSeekToLastItem={jumpToLastItem} />}
+            {tab === 'list' && <AnnotationList key={layerId} annotations={layerAnnotations} selectedId={selectedId} follow={layerIsLive} onSelect={jumpToLastItem} onSeekToStart={jumpToStart} />}
             {tab === 'content' && (range ? <EventContent events={events} /> : <p className="text-sm text-muted-foreground">Select an annotation or set A and B to see its terminal content.</p>)}
             {tab === 'history' && <HistoryList base={editor.base} revision={editor.revision} />}
           </div>
@@ -377,6 +382,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
         <AnalysisDialog sessionId={session.id} title={session.title} onClose={() => setDialog(null)}
           onStarted={(job) => { setDialog(null); if (job) jobs.addJob(job); else void editor.reload(); }} />
       )}
+      {dialog === 'shortcuts' && <ShortcutsDialog readOnly={readOnly} onClose={() => setDialog(null)} />}
       {dialog === 'share' && <ShareDialog sessionId={session.id} onClose={() => setDialog(null)} />}
       {dialog === 'delete' && (
         <Modal title="Delete this session" onClose={() => setDialog(null)}>

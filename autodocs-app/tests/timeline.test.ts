@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 
 // Ours
 import type { Annotation } from '../app/lib/annotations/types';
-import { commandFor } from '../app/lib/editor/shortcuts';
+import { commandFor, SHORTCUTS } from '../app/lib/editor/shortcuts';
 import { annotationAt, fitViewport, follow, formatTime, lastItemTime, neighbourKeyframe, outlineLevels, parseTime, pixelToTime, rulerTicks, skipInactivity, stackLanes, zoomAt } from '../app/lib/editor/timeline';
 
 const note = (id: string, startMs: number, endMs: number): Annotation => ({ id, layerId: 'l', startMs, endMs } as Annotation);
@@ -62,5 +62,13 @@ describe('shortcuts', () => {
   test('keep the earlier annotator keys and leave browser shortcuts alone', () => {
     expect([press('A'), press('c'), press(' '), press('End'), press('ArrowLeft', true), press('ArrowUp')]).toEqual(['setA', 'create', 'toggle', 'toEnd', 'inactivityBack', 'previousKeyframe']);
     expect([press('c', true), press('s', true), press('ArrowLeft'), press('x')]).toEqual([null, null, null, null]);
+  });
+
+  test('the help lists every key that does something', () => {
+    expect([press('q'), press('E'), press('?')]).toEqual(['eventStart', 'eventEnd', 'help']);
+    const single = ['a', 'b', 'c', 'e', 'f', 'q', 's', '?', ' ', 'End', 'Delete', 'ArrowUp', 'ArrowDown', 'Escape'].map((key) => press(key));
+    const used = [...single, press('ArrowLeft', true), press('ArrowRight', true)];
+    expect(used).not.toContain(null);
+    expect(new Set<string | null>(SHORTCUTS.flatMap((entry) => entry.commands))).toEqual(new Set<string | null>(used));
   });
 });

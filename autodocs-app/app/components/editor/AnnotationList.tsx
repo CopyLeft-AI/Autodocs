@@ -7,13 +7,13 @@ import { ContextMenu } from './ContextMenu';
 import { ProvenanceBadge } from './ProvenanceBadge';
 
 /** The annotations of the active timeline in time order, indented by hierarchy. */
-export function AnnotationList({ annotations, selectedId, follow = false, onSelect, onSeekToLastItem }: {
+export function AnnotationList({ annotations, selectedId, follow = false, onSelect, onSeekToStart }: {
   annotations: Annotation[];
   selectedId: string | null;
   /** New annotations arrive at the end: keep it in sight unless someone scrolled away. */
   follow?: boolean;
   onSelect: (annotation: Annotation) => void;
-  onSeekToLastItem: (annotation: Annotation) => void;
+  onSeekToStart: (annotation: Annotation) => void;
 }) {
   const ordered = [...annotations].sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
   const levels = outlineLevels(ordered);
@@ -54,7 +54,7 @@ export function AnnotationList({ annotations, selectedId, follow = false, onSele
         ))}
         <li ref={end} aria-hidden="true" className="h-px" />
       </ol>
-      {menu && <ContextMenu x={menu.x} y={menu.y} label="Seek to last item in event" onChoose={() => onSeekToLastItem(menu.annotation)} onClose={closeMenu} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} label="Seek to start of event (Q)" onChoose={() => onSeekToStart(menu.annotation)} onClose={closeMenu} />}
     </>
   );
 }
