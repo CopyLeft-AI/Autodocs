@@ -37,8 +37,12 @@ def recording(*turns):
     """Cast text and the lines that begin a segment. Turns: (text the person enters, program outputs)."""
     events, starts = [["o", PROMPT]], [0]
     for text, outputs in turns:
-        starts.append(len(events))
+        before = None
         for key in text + "\r":
+            # Typing, deleting and typing again are three segments; Enter belongs to the last one.
+            if before is None or key != "\r" and (key == "\x7f") != (before == "\x7f"):
+                starts.append(len(events))
+            before = key
             echo = {"\r": "\r\n\x1b[?2004l\r", "\x7f": "\b\x1b[K"}.get(key, key)
             events += [["i", key], ["o", echo]]
         for output in (*outputs, PROMPT):
@@ -135,7 +139,7 @@ def test_a_part_that_fails_is_halved(monkeypatch, problem):
     cast, expected = recording(*SESSION * 2)
 
     def answer(prompt):
-        return problem if prompt.count(' line="') > 110 else dummy_inference.split_answer(prompt)
+        return problem if prompt.count(' line="') > 125 else dummy_inference.split_answer(prompt)
 
     starts, prompts = split(chunks_of(cast), answer, monkeypatch)
     assert len(prompts) > 1
@@ -262,9 +266,11 @@ def test_an_input_begins_at_its_first_key():
     # Keys are at 1, 3, 5 ...: line 112 is ")", line 114 is Enter.
     for line in (102, 106, 112, 114):
         assert conversation.read_starts(f'the person leaves: "exit()" on line {line}', exits, 0, len(exits)) == [1]
-    # The deleted text belongs to the same input.
+    # An error, its deletion and the repair stay apart, whichever of their keys was named.
     retyped = elements(("o", "$ "), ("i", [*"nslo", *["[Backspace]"] * 5, *"ip a", "\n"]))
-    assert conversation.read_starts('x: "ip a" on line 126', retyped, 0, len(retyped)) == [1]
+    answer = 'a: "nslo" on line 108\nb: "[Backspace]" on line 114\nc: "ip a" on line 126'
+    assert conversation.read_starts(answer, retyped, 0, len(retyped)) == [1, 9, 19]
+    assert conversation.read_starts('x: "ip a" on line 128', retyped, 0, len(retyped)) == [19]
     # Not over Enter, not over a segment the model named, not if the text differs.
     twice = elements(("i", "ls\nls\n"))
     assert conversation.read_starts('x: "ls" on line 109', twice, 0, len(twice)) == [6]
@@ -373,16 +379,16 @@ def test_the_example_for_model_0_is_correct():
     elements = re.findall(r'<(\w+) line="(\d+)">(.*?)</\1>', lines_part, re.S)
     position = {int(number): i for i, (_, number, _) in enumerate(elements)}
     named = re.findall(r'^[^"]+: "(.*)" on line (\d+)$', answer, re.M)
-    assert len(named) == len(answer.splitlines()) == 14
+    assert len(named) == len(answer.splitlines()) == 18
     for text, number in named:
         kind, _, content = elements[position[int(number)]]
         if kind == "system_output":
             assert content.startswith(text)
             continue
-        rest = elements[position[int(number)]:]
-        keys = [c for k, _, c in rest[: next(i for i, (_, _, c) in enumerate(rest) if c == "\n")] if k == "user_input"]
-        event = "".join(f"<user_input>{key}</user_input>" for key in keys)
-        assert (conversation.typed_text(event) or elements[position[int(number)] + 1][2]) == text
+        keys = [c for k, _, c in elements[position[int(number)]:] if k == "user_input"]
+        same = [c == "[Backspace]" for c in keys]
+        end = next(i for i, c in enumerate(keys) if c == "\n" or same[i] != same[0])
+        assert text == (keys[0] if keys[0].startswith("[") else "".join(keys[:end]))
 
 
 def test_model_1_gets_the_typed_text():
@@ -390,6 +396,27 @@ def test_model_1_gets_the_typed_text():
     package = model1.make_flush_package([event], 0)
     assert "<typed>df</typed>" in model1.instruction_for(step("annotate"), package, False).rpartition("<inputs>")[2]
     assert "<typed>" not in model1.instruction_for(step("annotate", prompt_style="trained"), package, False)
+
+
+def test_model_1_sees_the_line_before_and_after_a_correction():
+    def inputs(events, idx, style="conversation"):
+        package = model1.make_flush_package(events, idx)
+        return model1.instruction_for(step("annotate", prompt_style=style), package, False).rpartition("<inputs>")[2]
+
+    def person(idx, keys, summary="x"):
+        text = "".join(f"<user_input>{html.escape(key)}</user_input>" for key in keys)
+        return model1.Event(idx, f"<event>{text}</event>", 0, summary)
+
+    program = model1.Event(3, "<event><system_output>x</system_output></event>", 0, "Show")
+    events = [person(0, "ip an"), person(1, ["[Backspace]"]), person(2, "ddr\n"), program, person(4, "ls\n")]
+    assert "<line_before>" not in inputs(events, 0) and "<typed>ip an</typed>" in inputs(events, 0)
+    assert "<line_before>ip an</line_before>\n  <line_after>ip a</line_after>" in inputs(events, 1)
+    assert "<line_before>ip a</line_before>\n  <line_after>ip addr</line_after>" in inputs(events, 2)
+    assert "<line_before>" not in inputs(events, 4) and "<line_before>" not in inputs(events, 2, "trained")
+    # After [Up] nobody knows the line, so nothing is claimed.
+    assert "<line_before>" not in inputs([person(0, ["[Up]"]), person(1, ["[Backspace]"])], 1)
+    # All deleted is known: an empty line.
+    assert "<line_before>ab</line_before>\n  <line_after></line_after>" in inputs([person(0, "ab"), person(1, ["[Backspace]"] * 2)], 1)
 
 
 def test_the_answer_of_model_1_is_understood():

@@ -113,16 +113,33 @@ def read_starts(answer: str, chunks: Sequence, first: int, end: int) -> List[int
 
 def _first_key(chunks: Sequence, index: int, text: str, earliest: int, end: int) -> int:
     """The first key of the input `text` that has a key at `index`, if it fits."""
-    keys = [i for i in range(earliest, end) if chunks[i].text.startswith("<user_input")]
-    enters = [i for i in keys if _is_enter(chunks[i].text)]
+    typed = {i: _keys(chunks[i].text) for i in range(earliest, end) if chunks[i].text.startswith("<user_input")}
+    enters = [i for i in typed if _is_enter(chunks[i].text)]
     # The input goes from after the Enter before it to its own Enter.
     after = max((i for i in enters if i < index), default=-1)
-    until = min((i for i in enters if i >= index), default=index)
+    until = min((i for i in enters if i >= index), default=end)
+    keys = [i for i in typed if after < i <= until]
     wanted, found = html.unescape(text).strip(), index
-    for start in reversed([i for i in keys if after < i <= index]):
-        if any(typed_text("".join(chunks[i].text for i in range(start, last + 1))) == wanted for last in {index, until}):
+    if KEY_NAME_RE.fullmatch(wanted):
+        # A special key that is pressed several times is named once.
+        for start in reversed([i for i in keys if i <= index]):
+            if typed[start] != wanted:
+                break
             found = start
+        return found
+    for start in reversed([i for i in keys if i <= index]):
+        joined = ""
+        for i in keys[keys.index(start):]:
+            joined += typed[i]
+            if i >= index and joined.strip() == wanted:
+                found = start
+            if len(joined.strip()) > len(wanted):
+                break
     return found
+
+
+def _keys(xml: str) -> str:
+    return html.unescape("".join(_KEY.findall(xml)))
 
 
 def _is_enter(xml: str) -> bool:
@@ -275,6 +292,12 @@ def typed_text(event_xml: str) -> Optional[str]:
     pasted lines and backspaces are joined, as every terminal does. With other
     special keys (arrows, Tab, Ctrl) the result would be a guess, so there is none.
     """
+    line = input_line(event_xml)
+    return shorten(line.strip(), TYPED_CHARS) or None if line is not None else None
+
+
+def input_line(event_xml: str) -> Optional[str]:
+    """The input line after these keys, empty when all was deleted; None when it is not certain."""
     text: List[str] = []
     for element in _KEY.findall(event_xml):
         content = html.unescape(element)
@@ -285,7 +308,13 @@ def typed_text(event_xml: str) -> Optional[str]:
             if position:
                 del text[-1:]
             text.extend(part)
-    return shorten("".join(text).strip(), TYPED_CHARS) or None
+    return "".join(text)
+
+
+def finishes_input(event_xml: str) -> bool:
+    """Whether the last key of these is Enter."""
+    keys = _KEY.findall(event_xml)
+    return bool(keys) and keys[-1].endswith(("\n", "\r"))
 
 
 def build_label_prompt(inputs: str, word_limit: int) -> str:

@@ -220,9 +220,8 @@ async def process_recording(body: RecordingRequest):
             preds = await model1.annotate_events(events, client, step=annotate_step)
             found = []
             if annotate_step.prompt_style == "conversation":
-                leaves = [branches.leaf_step(idx, events[idx].prompt_xml or events[idx].xml, str(v["summary"])) for idx, v in sorted(preds.items())]
                 try:
-                    async for branch in branches.find_branches(leaves, client, annotate_step, first_index=len(events)):
+                    async for branch in branches.find_branches(branches.leaf_steps(events), client, annotate_step, first_index=len(events)):
                         found.append(branches.branch_line(branch))
                 except (httpx.HTTPError, RuntimeError):
                     logger.exception("branches are incomplete; all events are kept")

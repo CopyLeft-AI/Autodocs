@@ -3,6 +3,7 @@ We describe a terminal recording for a reader. The recording is already cut into
 ### YOUR TASK: GROUP THE STEPS
 The section "### STEPS" at the end lists all steps in order. Each line has a number, then who acts, then the beginning of the text from the recording in quotes, and then the description.
 - "person": what somebody enters. Special keys stand in square brackets: [Backspace] deletes the character before it, [Backspace x3] is three times this key, [Up] brings back an old input, [Enter] finishes the input.
+- "steps 2 to 4 are one input": the person needed these steps for one input, with errors and their repair. After the colon stands the finished input, if it is known.
 - "program": what a program shows.
 - "group": several steps that you already put together.
 
@@ -10,10 +11,10 @@ Write one line for each new group and nothing else: what its steps do together, 
 
 ### RULES
 - A group is two or more steps that follow each other directly and do one thing together. There is no fixed list of kinds of groups. Find out from the steps what belongs together.
-- One input is often cut into several steps: a few keys, some deleted keys, more keys, and at the end [Enter]. These steps are one group. Describe what the finished input does, not which keys were used.
+- One input is often cut into several steps: a few keys, some deleted keys, more keys, and at the end [Enter]. These steps are one group. Describe what the finished input does, not which keys were used. The steps inside show the errors and how they were repaired.
 - Begin with small groups. You are asked again later and can then put these groups into bigger ones, for example an input and the answer of the program, and after that everything that serves one goal.
 - Never put all steps into one group only because they are in the same recording.
-- Groups do not overlap. A step that belongs to no group is left out. A single step is no group.
+- Groups do not overlap. A step that belongs to no group is left out. A single step is no group: never write a line like "5 to 5".
 - The descriptions were written by a model and can be wrong. If a description does not fit the text in quotes, trust the text.
 - Use only what is in the steps. Do not invent anything.
 - If nothing belongs together, write only the word: none
@@ -22,11 +23,11 @@ Write one line for each new group and nothing else: what its steps do together, 
 1. program "demo@faiserver:~$" - Wait for the next command
 2. person "gerp" - Type "gerp"
 3. person "[Backspace x3]" - Delete three characters
-4. person "rep disk app.log[Enter]" - Type "rep disk app.log"
+4. person "rep disk app.log[Enter]" - Type "rep disk app.log" (steps 2 to 4 are one input: "grep disk app.log")
 5. program "error: disk full" - Show two disk errors
 6. program "demo@faiserver:~$" - Wait for the next command
 7. person "df" - Type "df"
-8. person " -h[Enter]" - Type "-h"
+8. person " -h[Enter]" - Type "-h" (steps 7 to 8 are one input: "df -h")
 9. program "/dev/sda1 41G 40G 1G 98% /" - Show that the main disk is 98% full
 10. program "demo@faiserver:~$" - Wait for the next command
 
@@ -56,3 +57,15 @@ Check the free disk space: 5 to 6
 
 Answer:
 Find out why the disk reports errors: 2 to 4
+
+### EXAMPLE 4
+1. person "[Up]" - Recall the previous command
+2. person "[Backspace x3]" - Delete the last three characters
+3. person "log[Enter]" - Type "log" (steps 1 to 3 are one input)
+4. program "error: disk full" - Show two disk errors
+
+All these steps are already one group: Search the log for disk errors
+Now find the smaller groups inside it.
+
+Answer:
+Correct the previous command and run it again: 1 to 3

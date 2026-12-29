@@ -11,7 +11,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, replace
-from typing import Awaitable, Callable, Dict, List, Optional, Tuple
+from typing import Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
 from lxml import etree
 import httpx
@@ -20,7 +20,7 @@ from cloudtemple import chat_completion
 from llamacpp_chat import AnswerTooLong, chat_completion as llama_chat_completion
 from inference_retry import InferenceTarget, inference_target
 from inference_retry import IncompleteInferenceResponse, run_inference, subject
-from conversation import LABEL_TOKENS, build_label_prompt, typed_text
+from conversation import LABEL_TOKENS, TYPED_CHARS, build_label_prompt, finishes_input, input_line, shorten, typed_text
 from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from config import StepConfig, load_config
 from context_window import estimate_tokens, history_budget, newest_that_fit
@@ -192,6 +192,20 @@ def still_open(events: List[Event], idx: int) -> str:
     return " > ".join(opened) or "nothing"
 
 
+def input_start(events: Sequence[Event], idx: int) -> int:
+    """Where the input of this segment began: an input is cut at its corrections, and ends with Enter."""
+    xml = [event.prompt_xml or event.xml for event in events[: idx + 1]]
+    start = idx
+    while "<user_input" in xml[start] and start > 0 and "<user_input" in xml[start - 1] and not finishes_input(xml[start - 1]):
+        start -= 1
+    return start
+
+
+def input_before(events: Sequence[Event], idx: int) -> str:
+    """The earlier segments of the same input, as XML; empty at its beginning."""
+    return "".join(event.prompt_xml or event.xml for event in events[input_start(events, idx):idx])
+
+
 def make_flush_package(events: List[Event], upto_idx: int, K: int = 1, neighbor_budget_tokens: int = 0) -> Dict:
     """Targets plus a sliding window of earlier annotations.
 
@@ -219,6 +233,7 @@ def make_flush_package(events: List[Event], upto_idx: int, K: int = 1, neighbor_
         "target_events": target_events,
         "currDepth": compute_curr_depth_upto(events, target_idxs[0]),
         "stillOpen": still_open(events, target_idxs[0]),
+        "inputBefore": input_before(events, target_idxs[0]) if target_events else "",
     }
 
 
@@ -257,6 +272,12 @@ def build_inputs(pkg: dict, depth_in_words: bool = False) -> str:
     typed = typed_text(pkg["target_events"][0]) if depth_in_words else None
     if typed:
         depth += f"\n  <typed>{typed}</typed>"
+    if depth_in_words and pkg.get("inputBefore"):
+        before = input_line(pkg["inputBefore"])
+        after = input_line(pkg["inputBefore"] + pkg["target_events"][0])
+        if before is not None and after is not None:
+            for name, line in (("line_before", before), ("line_after", after)):
+                depth += f"\n  <{name}>{shorten(line.strip(), TYPED_CHARS)}</{name}>"
     return f"""<inputs>{neighbors_block}
   {depth}
   <target_events>\n{targets_xml}\n  </target_events>

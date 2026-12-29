@@ -3,7 +3,9 @@ The recording is already split into segments. Write a label for the one segment 
 
 ### RULES
 - First find out who speaks in this segment: the person or a program.
-- If the person enters something, `<typed>` shows the complete text without corrected typos. Copy it exactly to "input". Then say what exactly this text does. If there is no `<typed>`, special keys were used: find out yourself what the input line said at the end. The answer of the program is never in the same segment, because it is the next segment.
+- If the person enters something, `<typed>` shows the text of this segment. Copy it exactly to "input". Then say what exactly this text does. If there is no `<typed>`, special keys were used: find out yourself what the input line said at the end. The answer of the program is never in the same segment, because it is the next segment.
+- An input with a correction is split into several segments: typing, deleting, typing again. Then `<line_before>` and `<line_after>` show the input line before and after this segment. Say what happens in this segment, so that the reader sees the error and its repair. When the input is finished with Enter, also say what the whole line does.
+- If the person types but does not press Enter, the input is not finished: name only the keys, and do not guess a result.
 - If a program speaks, "input" is an empty string. Say what the program shows, asks or waits for. Do not say that it changes something.
 - Describe only what is in this segment. If you do not know a command, say so instead of guessing.
 - The summaries in `<neighbor_tail>` were written by a model and can be wrong. If they disagree with the recording, trust the recording.
@@ -12,7 +14,7 @@ The recording is already split into segments. Write a label for the one segment 
 ### DEPTH
 "depth" says what this segment changes, not where it is. `<still_open>` names what is open now. Use it to understand which program the person talks to.
 First write in "listens" which program listens to the next input of the person: the shell, or a program that was opened. Then compare it with the program that listened before.
-- 0: the normal case. The same program listens as before. What a program says is always 0. An input that only shows, calculates, copies or deletes something is 0, also while something else is open.
+- 0: the normal case. The same program listens as before. An input that is not finished with Enter is always 0. What a program says is always 0. An input that only shows, calculates, copies or deletes something is 0, also while something else is open.
 - -1: this input opens another program, and that program listens now, such as an editor, an ssh session or a calculator. A command that finishes by itself does not listen: the shell listens again.
 - 1: this input closes the program in `<still_open>`, and the one before it listens again. Never use 1 if `<still_open>` is "nothing".
 
@@ -31,6 +33,26 @@ Segment: <user_input>d</user_input><system_output>d</system_output><user_input>f
 </user_input><system_output>
 </system_output>
 Answer: {"input": "df", "annotation": "Check free disk space", "listens": "shell", "depth": 0}
+
+<still_open>nothing</still_open>
+<typed>dg</typed>
+Segment: <user_input>d</user_input><system_output>d</system_output><user_input>g</user_input><system_output>g</system_output>
+Answer: {"input": "dg", "annotation": "Type 'dg'", "listens": "shell", "depth": 0}
+
+<still_open>nothing</still_open>
+<line_before>dg</line_before>
+<line_after>d</line_after>
+Segment: <user_input>[Backspace]</user_input>
+Answer: {"input": "", "annotation": "Delete the wrong 'g'", "listens": "shell", "depth": 0}
+
+<still_open>nothing</still_open>
+<typed>f</typed>
+<line_before>d</line_before>
+<line_after>df</line_after>
+Segment: <user_input>f</user_input><system_output>f</system_output><user_input>
+</user_input><system_output>
+</system_output>
+Answer: {"input": "f", "annotation": "Correct the command to 'df' and check free disk space", "listens": "shell", "depth": 0}
 
 <still_open>nothing</still_open>
 Segment: <system_output>/dev/sda1  41G  12G  27G  31% /</system_output>
