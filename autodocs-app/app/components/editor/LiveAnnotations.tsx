@@ -1,5 +1,5 @@
 import type { MlJobStatus } from '@/app/lib/server/ml-jobs';
-import { readResultEvents } from '@/app/lib/annotations/analysis';
+import { readResultBranches, readResultEvents } from '@/app/lib/annotations/analysis';
 import { eventsFromXml } from '@/app/lib/annotations/legacy';
 import type { Annotation } from '@/app/lib/annotations/types';
 import { formatTime } from '@/app/lib/editor/timeline';
@@ -27,7 +27,8 @@ export function LiveAnnotations({ job, onSeek }: { job: MlJobStatus; onSeek: (ti
   if (!lines?.length || !['running', 'paused'].includes(job.status)) return null;
   const events = lines.flatMap((line, index) => {
     try {
-      return readResultEvents([line]).map((event) => ({ ...event, index }));
+      const branches = readResultBranches([line]).map(({ label }) => ({ label: `Branch: ${label}`, content: null }));
+      return [...readResultEvents([line]), ...branches].map((event) => ({ ...event, index }));
     } catch {
       return [];
     }

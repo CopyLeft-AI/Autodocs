@@ -31,6 +31,22 @@ export interface AnalysisChoices {
   annotate: ModelStepChoices;
 }
 
+/** An annotation for several events; `first` and `last` are their ML indexes. */
+export interface ResultBranch { first: number; last: number; label: string; eventIndex: number; }
+
+/** The branches in a result. Their lines are not events and are skipped by the readers below. */
+export function readResultBranches(lines: string[]): ResultBranch[] {
+  return lines.flatMap((line) => {
+    const { idx, summary, branch } = JSON.parse(line) as { idx?: unknown; summary?: unknown; branch?: unknown };
+    if (branch === undefined) return [];
+    const numbers = Array.isArray(branch) ? [...branch, idx] : [];
+    if (numbers.length !== 3 || !numbers.every((value) => Number.isSafeInteger(value) && value >= 0) || numbers[0] >= numbers[1] || typeof summary !== 'string') {
+      throw new Error('Invalid branch annotation returned by ML service.');
+    }
+    return [{ first: numbers[0], last: numbers[1], label: summary, eventIndex: numbers[2] }];
+  });
+}
+
 /**
  * Preserve the original ML event.idx alongside the parsed events.
  * Older results without idx remain readable, but cannot be trace-linked.
@@ -49,7 +65,9 @@ export function readResultEventsWithIndexes(lines: string[]): {
       summary?: unknown;
       depth?: unknown;
       xml?: unknown;
+      branch?: unknown;
     };
+    if (item.branch !== undefined) continue;
 
     const depth = Number(item.depth);
     if (!Number.isInteger(depth) || typeof item.summary !== 'string') {

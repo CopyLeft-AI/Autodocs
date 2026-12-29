@@ -1,6 +1,7 @@
 /** Pure calculations of the annotation timeline and the transport controls. */
 import type { CastEvent } from '../cast/parse';
 import type { Annotation, AnnotationLayer } from '../annotations/types';
+import { compareInTree } from './tree';
 
 export const MIN_PIXELS_PER_SECOND = 0.01;
 export const MAX_PIXELS_PER_SECOND = 2000;
@@ -97,38 +98,24 @@ export function lastItemTime(events: Pick<CastEvent, 'timeMs'>[], { startMs, end
   return events.findLast((event) => event.timeMs >= startMs && event.timeMs <= endMs)?.timeMs ?? endMs;
 }
 
-/** The annotation of a layer at `timeMs`; the latest-starting one when several overlap. */
+/** The annotation of a layer at `timeMs`; when several overlap the one that starts last, and of those the shortest. */
 export function annotationAt(annotations: Annotation[], layerId: string, timeMs: number): Annotation | null {
   return annotations
     .filter((annotation) => annotation.layerId === layerId && annotation.startMs <= timeMs && timeMs <= annotation.endMs)
-    .reduce<Annotation | null>((best, annotation) => (!best || annotation.startMs >= best.startMs ? annotation : best), null);
+    .reduce<Annotation | null>((best, annotation) => (!best || annotation.startMs > best.startMs || (annotation.startMs === best.startMs && annotation.endMs <= best.endMs) ? annotation : best), null);
 }
 
-/** Split overlapping annotations of one layer onto separate lines. */
+/** Split overlapping annotations of one layer onto separate lines, branches above what they hold. */
 export function stackLanes(annotations: Annotation[]): { lanes: Map<string, number>; count: number } {
   const ends: number[] = [];
   const lanes = new Map<string, number>();
-  for (const annotation of [...annotations].sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs)) {
+  for (const annotation of [...annotations].sort(compareInTree)) {
     let lane = ends.findIndex((end) => end < annotation.startMs);
     if (lane < 0) lane = ends.length;
     ends[lane] = annotation.endMs;
     lanes.set(annotation.id, lane);
   }
   return { lanes, count: Math.max(1, ends.length) };
-}
-
-/**
- * Indentation of each annotation in a list, from the model's hierarchy marks:
- * -1 opens a level below itself, n > 0 closes n levels after itself.
- */
-export function outlineLevels(annotations: Pick<Annotation, 'depth'>[]): number[] {
-  let level = 0;
-  return annotations.map(({ depth }) => {
-    const own = level;
-    if (depth === -1) level++;
-    else if (depth !== null && depth > 0) level = Math.max(0, level - depth);
-    return own;
-  });
 }
 
 /** Layers in display order. */

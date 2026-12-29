@@ -4,7 +4,7 @@ import { describe, expect, test } from 'bun:test';
 // Ours
 import type { Annotation } from '../app/lib/annotations/types';
 import { commandFor, SHORTCUTS } from '../app/lib/editor/shortcuts';
-import { annotationAt, fitViewport, follow, formatTime, lastItemTime, neighbourKeyframe, outlineLevels, parseTime, pixelToTime, rulerTicks, skipInactivity, stackLanes, zoomAt } from '../app/lib/editor/timeline';
+import { annotationAt, fitViewport, follow, formatTime, lastItemTime, neighbourKeyframe, parseTime, pixelToTime, rulerTicks, skipInactivity, stackLanes, zoomAt } from '../app/lib/editor/timeline';
 
 const note = (id: string, startMs: number, endMs: number): Annotation => ({ id, layerId: 'l', startMs, endMs } as Annotation);
 const events = [0, 1000, 20_000, 21_000, 60_000].map((timeMs) => ({ timeMs, code: 'o', data: '' }));
@@ -51,9 +51,10 @@ describe('navigation', () => {
     expect(annotationAt(notes, 'l', 200)).toBeNull();
   });
 
-  test('stacks overlaps and indents by hierarchy', () => {
+  test('stacks overlaps', () => {
     expect(stackLanes([note('a', 0, 100), note('b', 50, 70), note('c', 101, 120)]).count).toBe(2);
-    expect(outlineLevels([{ depth: -1 }, { depth: -1 }, { depth: 2 }, { depth: 0 }, { depth: 5 }, { depth: null }])).toEqual([0, 1, 2, 0, 0, 0]);
+    // Of two that begin together, the shorter one is under the playhead.
+    expect(annotationAt([note('leaf', 0, 10), note('branch', 0, 100)], 'l', 5)?.id).toBe('leaf');
   });
 });
 

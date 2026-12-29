@@ -6,6 +6,7 @@ import type { Annotation } from '@/app/lib/annotations/types';
 import type { SessionEditor } from '@/app/lib/editor/use-session-editor';
 import { formatTime, parseTime } from '@/app/lib/editor/timeline';
 import { ProvenanceBadge } from './ProvenanceBadge';
+import { isBranch } from '@/app/lib/editor/tree';
 import { AnnotationInference } from './AnnotationInference';
 
 const SAVE_DELAY_MILLISECONDS = 800;
@@ -126,14 +127,14 @@ export function AnnotationForm({ annotation, sessionId, actions, readOnly, timeM
         <TimeField label="Start" value={annotation.startMs} timeMs={timeMs} readOnly={readOnly} onCommit={(value) => setTimes(value, Math.max(value, annotation.endMs))} />
         <TimeField label="End" value={annotation.endMs} timeMs={timeMs} readOnly={readOnly} onCommit={(value) => setTimes(Math.min(value, annotation.startMs), value)} />
       </div>
-      <label className="block space-y-1">
+      {isBranch(annotation) ? <p className="text-xs text-muted-foreground">This is a branch. It stands for all annotations between its start and its end.</p> : <label className="block space-y-1">
         <span className="text-xs text-muted-foreground">Place in the hierarchy</span>
         <select value={annotation.depth ?? 0} disabled={readOnly} onChange={(event) => void actions.updateAnnotation(annotation, { depth: Number(event.target.value) })} className="w-full rounded border border-border bg-background px-2 py-1 text-sm">
           <option value={-1}>Starts a sub-task</option>
           <option value={0}>Same level</option>
           {[...new Set([1, 2, 3, annotation.depth ?? 0])].filter((depth) => depth > 0).sort((a, b) => a - b).map((depth) => <option key={depth} value={depth}>Closes {depth} level{depth > 1 ? 's' : ''}</option>)}
         </select>
-      </label>
+      </label>}
       {!readOnly && (confirmingDelete ? (
         <div className="flex items-center gap-2 text-sm">
           <button type="button" onClick={onDelete} className="rounded bg-destructive px-3 py-1.5 text-white">Delete this annotation</button>

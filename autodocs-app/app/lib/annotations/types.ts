@@ -8,7 +8,7 @@ export interface Annotation {
   startMs: number;
   endMs: number;
   text: string;
-  /** Hierarchy marker from the annotation model: -1 opens a sub-task, 0 continues, n closes n levels. */
+  /** Hierarchy marker from the annotation model: -1 opens a sub-task, 0 continues, n closes n levels. An AI annotation without one is a branch: it stands for all annotations inside its time. */
   depth: number | null;
   origin: AnnotationOrigin;
   authorName: string | null;

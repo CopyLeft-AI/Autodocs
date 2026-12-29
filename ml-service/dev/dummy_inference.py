@@ -36,6 +36,7 @@ from fastapi.responses import StreamingResponse
 
 app = FastAPI(title="autodocs-dummy-inference")
 SPLIT_TASK = "### YOUR TASK: SPLIT THE RECORDING"
+GROUP_TASK = "### YOUR TASK: GROUP THE STEPS"
 stats = {"requests": 0, "inFlight": 0, "maxInFlight": 0, "model0": 0, "model1": 0, "models": {}, "lastAuthorization": None}
 
 
@@ -96,6 +97,14 @@ def model1_answer(prompt: str) -> str:
     return f'<think>Dummy reasoning for event {index}.</think>\n{json.dumps({"annotation": f"Dummy summary of event {index}", "depth": depth})}'
 
 
+def group_answer(prompt: str) -> str:
+    """Branches: three steps each, until few are left."""
+    numbers = [int(n) for n in re.findall(r"^(\d+)\. ", prompt.rpartition("### STEPS, number ")[2], re.M)]
+    if len(numbers) <= 3:
+        return "none"
+    return "\n".join(f"Dummy branch {a} to {a + 2}: {a} to {a + 2}" for a in numbers[:-2:3])
+
+
 def streamed(text: str) -> StreamingResponse:
     def stream():
         yield f"data: {json.dumps({'choices': [{'delta': {'content': text}}]})}\n\n"
@@ -134,6 +143,8 @@ async def llamacpp_chat(request: Request):
             return {"choices": [{"finish_reason": "stop", "message": {"content": split_answer(prompt)}}]}
     async with tracked("model1"):
         stats["models"][body["model"]] = stats["models"].get(body["model"], 0) + 1
+        if GROUP_TASK in prompt:
+            return {"choices": [{"finish_reason": "stop", "message": {"content": group_answer(prompt)}}]}
         text = model1_answer(prompt)
     return streamed(text)
 
@@ -144,10 +155,11 @@ async def openai_chat(request: Request):
     body = await request.json()
     prompt = body["messages"][-1]["content"]
     stats["lastAuthorization"] = request.headers.get("authorization")
-    is_summary = "<target id=" in prompt
+    is_group = GROUP_TASK in prompt
+    is_summary = is_group or "<target id=" in prompt
     async with tracked("model1" if is_summary else "model0"):
         stats["models"][body["model"]] = stats["models"].get(body["model"], 0) + 1
-        text = model1_answer(prompt) if is_summary else split_answer(prompt) if SPLIT_TASK in prompt else model0_answer(prompt)
+        text = group_answer(prompt) if is_group else model1_answer(prompt) if is_summary else split_answer(prompt) if SPLIT_TASK in prompt else model0_answer(prompt)
     if body.get("stream"):
         return streamed(text)
     return {"choices": [{"finish_reason": "stop", "message": {"content": text}}]}

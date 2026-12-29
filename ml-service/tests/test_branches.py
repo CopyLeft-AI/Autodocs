@@ -1,0 +1,224 @@
+"""Model 1 groups events into branches, and branches into bigger ones."""
+
+import asyncio
+import json
+import re
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dev"))
+
+import branches
+import conversation
+import dummy_inference
+from config import StepConfig
+from job_runner import JobRunner
+from job_store import JobStore
+from llamacpp_chat import AnswerTooLong
+
+STEP = StepConfig(step="annotate", backend="llamacpp", model="m", base_url="http://llama.test",
+                  request_retries=0, prompt_style="conversation", allow_thinking=True)
+
+
+def event(*parts):
+    """('i', key) and ('o', text) as one event."""
+    names = {"i": "user_input", "o": "system_output"}
+    inner = "".join(f'<{names[kind]} timestamp="{n}">{text}</{names[kind]}>' for n, (kind, text) in enumerate(parts))
+    return f"<event>{inner}</event>"
+
+
+def leaves(count):
+    return [branches.Step(i, i, f'program "text {i}" - Description {i}') for i in range(count)]
+
+
+def numbers(prompt):
+    return [int(n) for n in re.findall(r"^(\d+)\. ", prompt.rpartition("### STEPS, number ")[2], re.M)]
+
+
+def grouped(prompt):
+    """Whether the list, not the examples, has a group already."""
+    return "group - " in prompt.rpartition("### STEPS, number ")[2]
+
+
+def find(steps, answer, monkeypatch, **changes):
+    asked = []
+
+    async def fake(client, prompt, step, **_):
+        asked.append((prompt, step))
+        result = answer(prompt)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(branches, "complete", fake)
+
+    async def run():
+        return [b async for b in branches.find_branches(steps, None, STEP, first_index=100, **changes)]
+
+    return asyncio.run(run()), asked
+
+
+def test_a_command_typed_in_pieces_is_one_branch_and_becomes_part_of_a_bigger_one(monkeypatch):
+    steps = [
+        branches.leaf_step(0, event(("o", "$ ")), "Wait"),
+        branches.leaf_step(1, event(*[("i", k) for k in "ip an"]), 'Type "ip an"'),
+        branches.leaf_step(2, event(("i", "[Backspace]")), "Delete the n"),
+        branches.leaf_step(3, event(*[("i", k) for k in "ddr\n"]), 'Type "ddr"'),
+        branches.leaf_step(4, event(("o", "\n1: lo: &lt;UP&gt;\n")), "Show the interfaces"),
+    ]
+    answers = iter(['Enter the command "ip addr": 102 to 104', "Check the network: 102 to 103", "none"])
+    found, asked = find(steps, lambda _: next(answers), monkeypatch)
+    assert [(b.first, b.last, b.summary, b.idx) for b in found] == [
+        (1, 3, 'Enter the command "ip addr"', 100), (1, 4, "Check the network", 101)]
+    assert '104. person "ddr[Enter]" - Type "ddr"' in asked[0][0] and '105. program "1: lo: <UP>"' in asked[0][0]
+    assert '102. group - Enter the command "ip addr"\n103. program' in asked[1][0]
+    assert not any(step.allow_thinking for _, step in asked)
+
+
+def test_a_list_that_is_too_long_is_read_in_parts(monkeypatch):
+    size = 400
+
+    def answer(prompt):
+        seen = numbers(prompt)
+        if grouped(prompt):
+            return "none"
+        # Pairs that do not start at the beginning of every part.
+        position = {n: int(re.search(rf"^{n}\. .*Description (\d+)$", prompt, re.M)[1]) for n in seen}
+        return "\n".join(f"Pair: {n} to {n + 1}" for n in seen[:-1] if position[n] % 2 == 0)
+
+    found, asked = find(leaves(size), answer, monkeypatch)
+    assert [(b.first, b.last) for b in found] == [(i, i + 1) for i in range(0, size, 2)]
+    assert len([1 for prompt, _ in asked if not grouped(prompt)]) >= size // branches.LONGEST_PART
+    assert all(conversation.estimate_tokens(prompt) + step.max_tokens < 6144 for prompt, step in asked)
+
+
+def test_a_group_at_the_end_of_a_part_is_read_again(monkeypatch):
+    monkeypatch.setattr(branches, "_that_fit", lambda steps, first, room: min(first + 6, len(steps)))
+    size = 9
+
+    def answer(prompt):
+        shown = [int(n) for n in re.findall(r"Description (\d+)$", prompt, re.M)]
+        if grouped(prompt):
+            return "none"
+        # Real groups: 0 to 2 and 3 to 7. The first part shows only 0 to 5.
+        spans = [(max(a, shown[0]), min(b, shown[-1])) for a, b in ((0, 2), (3, 7)) if a <= shown[-1] and b >= shown[0]]
+        return "\n".join(f"G: {101 + a - shown[0]} to {101 + b - shown[0]}" for a, b in spans)
+
+    found, _ = find(leaves(size), answer, monkeypatch)
+    assert [(b.first, b.last) for b in found] == [(0, 2), (3, 7)]
+
+
+def test_only_possible_groups_are_read():
+    answer = """Here are the groups:
+- Type "ls": 101 to 102
+2. Copy 3 to 4 files: 103-105
+Overlap: 105 to 106
+One step: 107 to 107
+Unknown: 108 to 140
+From the example: 2 to 4
+Last. 109 to 110."""
+    assert branches.read_groups(answer, 10) == [(0, 1, 'Type "ls"'), (2, 4, "Copy 3 to 4 files"), (8, 9, "Last.")]
+    assert branches.read_groups("none", 10) == []
+
+
+def test_a_model_that_always_finds_something_is_stopped(monkeypatch):
+    found, asked = find(leaves(200), lambda _: "Two: 101 to 102", monkeypatch)
+    assert len(found) == len(asked) <= branches.MAX_LEVELS * 4
+
+
+@pytest.mark.parametrize("error", [AnswerTooLong(""), httpx.HTTPStatusError("too long", request=httpx.Request("POST", "http://x"), response=httpx.Response(400))])
+def test_a_request_that_is_too_long_is_halved(monkeypatch, error):
+    def answer(prompt):
+        if len(numbers(prompt)) > 5:
+            return error
+        return "none" if grouped(prompt) else "Two: 101 to 102"
+
+    found, _ = find(leaves(8), answer, monkeypatch)
+    assert [(b.first, b.last) for b in found][:2] == [(0, 1), (4, 5)]
+
+
+def test_an_answer_that_is_cut_off_is_continued(monkeypatch):
+    def answer(prompt):
+        seen = numbers(prompt)
+        if grouped(prompt):
+            return "none"
+        lines = [f"Two: {n} to {n + 1}" for n in seen[:-1:2]]
+        return AnswerTooLong("\n".join(lines[:4])) if len(lines) > 4 else "\n".join(lines)
+
+    found, _ = find(leaves(20), answer, monkeypatch)
+    assert [(b.first, b.last) for b in found] == [(i, i + 1) for i in range(0, 20, 2)]
+
+
+def test_long_texts_are_cut_and_repeated_keys_counted():
+    line = branches.leaf_step(0, event(*[("i", "[Backspace]")] * 7, ("o", "x")), "Delete").line
+    assert line == 'person "[Backspace x7]" - Delete'
+    long = branches.leaf_step(0, event(*[("i", k) for k in "a" * 300 + "\n"]), "Paste").line
+    assert len(long) < 100 and '[Enter]" - Paste' in long
+
+
+def test_the_examples_in_the_prompt_are_read_as_written():
+    text = conversation.prompt_text("branches")
+    examples = re.findall(r"### EXAMPLE \d\n(.*?)\n\nAnswer:\n(.*?)(?:\n\n|\Z)", text, re.S)
+    assert len(examples) == 3
+    groups = []
+    for steps, answer in examples:
+        count = len(steps.splitlines())
+        moved = re.sub(r"(\d+) to (\d+)$", lambda m: f"{int(m[1]) + 100} to {int(m[2]) + 100}", answer, flags=re.M)
+        groups.append([(a, b) for a, b, _ in branches.read_groups(moved, count)])
+        assert len(groups[-1]) == len(answer.splitlines())
+    assert groups == [[(1, 3), (6, 7)], [(1, 2), (4, 5)], [(1, 3)]]
+
+
+def run_job(tmp_path, monkeypatch, group_response):
+    from test_conversation import SESSION, recording
+    monkeypatch.setenv("LLM_BACKEND", "llamacpp")
+    monkeypatch.setenv("LLAMACPP_BASE_URL", "http://llama.test")
+    monkeypatch.setenv("AUTODOCS_PROMPT_STYLE", "conversation")
+    cast, _ = recording(*SESSION)
+
+    def handler(request):
+        body = json.loads(request.content)
+        prompt = body["messages"][0]["content"]
+        if dummy_inference.GROUP_TASK in prompt:
+            return group_response(prompt)
+        if dummy_inference.SPLIT_TASK in prompt:
+            return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": dummy_inference.split_answer(prompt)}}]})
+        packet = {"choices": [{"delta": {"content": '{"annotation": "Label", "depth": 0}'}, "finish_reason": "stop"}]}
+        return httpx.Response(200, text=f"data: {json.dumps(packet)}\n\ndata: [DONE]\n\n")
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda: client(transport=httpx.MockTransport(handler)))
+
+    async def scenario():
+        store = JobStore(str(tmp_path))
+        job_id = str(uuid4())
+        await store.create(job_id, "branches", cast)
+        runner = JobRunner(store)
+        await runner.start()
+        try:
+            await asyncio.wait_for(runner.queue.join(), timeout=10)
+        finally:
+            await runner.stop()
+        return await store.status(job_id)
+
+    status = asyncio.run(scenario())
+    assert status["status"] == "completed", status
+    lines = [json.loads(line) for line in status["result"]["content"]]
+    return status, [line for line in lines if "xml" in line], [line for line in lines if "branch" in line]
+
+
+def test_a_job_returns_its_branches_after_its_events(tmp_path, monkeypatch):
+    status, events, found = run_job(tmp_path, monkeypatch, lambda prompt: httpx.Response(
+        200, json={"choices": [{"finish_reason": "stop", "message": {"content": dummy_inference.group_answer(prompt)}}]}))
+    assert found and all(line["idx"] >= len(events) and line["branch"][0] < line["branch"][1] < len(events) for line in found)
+    assert status["stages"][-1]["detail"] == f"Grouped the annotations into {len(found)} branches."
+
+
+def test_a_failure_while_grouping_keeps_the_events(tmp_path, monkeypatch):
+    status, events, found = run_job(tmp_path, monkeypatch, lambda prompt: httpx.Response(404))
+    assert events and not found
+    assert "branches are incomplete" in status["stages"][-1]["detail"]

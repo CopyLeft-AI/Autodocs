@@ -36,8 +36,8 @@ export const SHORTCUTS: Array<{ keys: string; text: string; commands: Command[];
 ];
 
 export const MOUSE_HINTS: Array<[string, string]> = [
-  ['Click in the List', 'Go to the last item in the event'],
-  ['Right-click in the List', 'Menu to go to the start of the event'],
+  ['Click in the Tree', 'Go to the last item in the event'],
+  ['Right-click in the Tree', 'Menu to go to the start of the event'],
   ['Ctrl + wheel on the timeline', 'Zoom'],
   ['Shift + wheel on the timeline', 'Scroll'],
 ];

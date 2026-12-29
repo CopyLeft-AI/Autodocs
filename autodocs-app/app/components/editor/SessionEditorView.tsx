@@ -16,11 +16,12 @@ import { isLiveId, layerToOpen, liveKey, liveTimelines, savedCounterpart } from 
 import { forgetSession, readResumePoint, saveResumePoint } from '@/app/lib/editor/resume';
 import { commandFor, isTypingTarget, type Command } from '@/app/lib/editor/shortcuts';
 import { annotationAt, formatTime, lastItemTime, neighbourKeyframe, skipInactivity } from '@/app/lib/editor/timeline';
+import { buildTree, pathTo } from '@/app/lib/editor/tree';
 import { usePlayback } from '@/app/lib/editor/use-playback';
 import { useSessionEditor, type SessionEditor } from '@/app/lib/editor/use-session-editor';
 import { useAnalysisJobs } from '@/app/lib/use-analysis-jobs';
 import { AnnotationForm } from './AnnotationForm';
-import { AnnotationList } from './AnnotationList';
+import { AnnotationTree } from './AnnotationTree';
 import { EventContent } from './EventContent';
 import { HistoryList } from './HistoryList';
 import { LiveAnnotationDetails, LiveAnnotations } from './LiveAnnotations';
@@ -31,8 +32,8 @@ import { TerminalView } from './TerminalView';
 import { Timeline } from './Timeline';
 import { Transport, type TransportActions } from './Transport';
 
-type Tab = 'annotation' | 'list' | 'content' | 'history';
-const TABS: Array<[Tab, string]> = [['annotation', 'Annotation'], ['list', 'List'], ['content', 'Content'], ['history', 'History']];
+type Tab = 'annotation' | 'tree' | 'content' | 'history';
+const TABS: Array<[Tab, string]> = [['annotation', 'Annotation'], ['tree', 'Tree'], ['content', 'Content'], ['history', 'History']];
 const headerButton = 'inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-accent';
 
 /** The page that replays a recording and edits its annotations. */
@@ -111,6 +112,11 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
 
   const selected = shownAnnotations.find((annotation) => annotation.id === selectedId) ?? null;
   const layerAnnotations = useMemo(() => shownAnnotations.filter((annotation) => annotation.layerId === layerId), [shownAnnotations, layerId]);
+  /** The branches the selected annotation lies in, from the outermost to the closest. */
+  const around = useMemo(
+    () => (selected ? pathTo(buildTree(shownAnnotations.filter((annotation) => annotation.layerId === selected.layerId)), selected.id) : []),
+    [shownAnnotations, selected],
+  );
   const openLive = live.find((timeline) => timeline.layer.id === layerId);
   const liveOfSelected = live.find((timeline) => timeline.layer.id === selected?.layerId);
   const hasMarkers = rangeA !== null && rangeB !== null && rangeB > rangeA;
@@ -355,6 +361,14 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
             ))}
           </div>
           <div role="tabpanel" className="min-h-0 flex-1 overflow-auto p-3">
+            {tab === 'annotation' && around.length > 0 && (
+              <nav aria-label="Part of" className="mb-3 space-y-0.5 text-xs">
+                <span className="text-muted-foreground">Part of</span>
+                {around.map((annotation, level) => (
+                  <button key={annotation.id} type="button" onClick={() => jumpToLastItem(annotation)} style={{ paddingLeft: level * 12 }} className="block w-full truncate text-left text-primary hover:underline">{annotation.text || 'No text yet'}</button>
+                ))}
+              </nav>
+            )}
             {tab === 'annotation' && (selected && liveOfSelected
               ? <LiveAnnotationDetails annotation={selected} timeline={liveOfSelected} />
               : selected
@@ -364,7 +378,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
                   <p>{readOnly ? 'Select an annotation on the timeline to read it.' : 'Select an annotation on the timeline, or mark a new one: Shift+A where it starts, Shift+E where it ends, then C.'}</p>
                   <ProvenanceLegend />
                 </div>)}
-            {tab === 'list' && <AnnotationList key={layerId} annotations={layerAnnotations} selectedId={selectedId} follow={layerIsLive} onSelect={jumpToLastItem} onSeekToStart={jumpToStart} />}
+            {tab === 'tree' && <AnnotationTree key={layerId} annotations={layerAnnotations} selectedId={selectedId} follow={layerIsLive} onSelect={jumpToLastItem} onSeekToStart={jumpToStart} />}
             {tab === 'content' && (range ? <EventContent events={events} /> : <p className="text-sm text-muted-foreground">Select an annotation or set A and E to see its terminal content.</p>)}
             {tab === 'history' && <HistoryList base={editor.base} revision={editor.revision} />}
           </div>

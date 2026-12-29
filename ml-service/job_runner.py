@@ -11,11 +11,12 @@ from datetime import datetime, timezone
 import httpx
 
 from cloudtemple import parse_retry_after_seconds
+import branches
 import model0
 import model1
 import parser0
 from concurrency import RequestLimiter, effective_concurrency
-from config import load_config
+from config import StepConfig, load_config
 from event_stream import EventSplitter
 from inference_retry import IncompleteInferenceResponse, can_retry, checkpoint, error_detail, observer
 from job_control import JobControl
@@ -354,13 +355,55 @@ class JobRunner:
 
         await self.store.complete_stage(job_id, "annotate", f"Generated {len(predictions)} event summaries.")
         await self.store.stage(job_id, "finalize", 1, "Formatting results for the AutoDocs application.")
+        outcome = "Analysis results are ready to save."
+        if annotate_step.prompt_style == "conversation":
+            outcome = await self._add_branches(job_id, control, events, predictions, annotate_step)
         result = {
             "models": models_used(boundary_step, annotate_step),
             "content": predictions,
         }
         await self.store.progress(job_id, "finalize", 1, 1, "Analysis results formatted successfully.")
-        await self.store.complete_stage(job_id, "finalize", "Analysis results are ready to save.")
+        await self.store.complete_stage(job_id, "finalize", outcome)
         await self.store.completed(job_id, result)
+
+    async def _add_branches(self, job_id: str, control: JobControl, events: list[model1.Event], predictions: list[str], step: StepConfig) -> str:
+        """Ask Model 1 which events belong together, and add those annotations too.
+
+        The events took hours to describe; they are kept when this last step fails.
+        """
+        leaves = [
+            branches.leaf_step(event.idx, event.prompt_xml or event.xml, event.summary_xml)
+            for event in events if event.summary_xml is not None
+        ]
+        count = 0
+
+        async def report(level: int, size: int) -> None:
+            await self.store.progress(job_id, "finalize", 0, 1, f"Grouping {size} annotations into branches, level {level}; found {count} so far.")
+
+        async def report_inference(kind: str, detail: str) -> None:
+            await self.store.record_inference(job_id, kind, detail)
+
+        observer_token = observer.set(report_inference)
+        checkpoint_token = checkpoint.set(control.checkpoint)
+        try:
+            async with httpx.AsyncClient() as client, record_job_inference(self.store, job_id):
+                async for branch in branches.find_branches(
+                    leaves, client, step, first_index=len(events),
+                    before_request=control.checkpoint, on_request=report, defer_long_retries=True,
+                ):
+                    count += 1
+                    line = branches.branch_line(branch)
+                    predictions.append(line)
+                    await self.store.add_annotation(job_id, line)
+        except (httpx.HTTPError, RuntimeError) as error:
+            if contains_trace_persistence_error(error):
+                raise
+            logger.exception("job %s: branches are incomplete", job_id)
+            return f"The branches are incomplete ({type(error).__name__}); found {count}. All events are kept."
+        finally:
+            checkpoint.reset(checkpoint_token)
+            observer.reset(observer_token)
+        return f"Grouped the annotations into {count} branches."
 
 
 async def run_together(*coroutines) -> None:

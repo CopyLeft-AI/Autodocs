@@ -200,6 +200,8 @@ async def stream_split_decisions(
 
     async def ask(first: int, end: int) -> Tuple[int, List[int]]:
         """Segment starts from `first`, and the end of the part they are for."""
+        opening = next((i for i in range(first, end) if not is_blank(chunks[i])), first)
+        incomplete: Optional[Tuple[int, List[int]]] = None
         while True:
             # One line of the answer per segment: a short part needs a short answer,
             # and a model that repeats itself is stopped early.
@@ -216,11 +218,22 @@ async def stream_split_decisions(
                     prompt = build_split_prompt(chunks, first, end)
                     answer = await run_inference(step, lambda: complete(client, prompt, step, defer_long_retries=defer_long_retries))
                 starts = read_starts(answer, chunks, first, end)
-                if starts:
+                # A part begins where a segment begins. If the answer begins much
+                # later, the model skipped lines: ask for exactly these again.
+                skipped = sum(not is_blank(chunks[i]) for i in range(opening, starts[0])) if starts else 0
+                if starts and skipped <= SMALLEST_PART:
                     return end, starts
+                if starts:
+                    incomplete = incomplete or (end, starts)
+                    end = starts[0]
+                    continue
+                if incomplete:
+                    return incomplete
             except (httpx.HTTPStatusError, RuntimeError) as error:
                 if not _is_too_long(error):
                     raise
+                if incomplete:
+                    return incomplete
                 failure = error
                 # Too short to halve again: use what the model did name.
                 if end - first <= SMALLEST_PART and isinstance(error, AnswerTooLong):
