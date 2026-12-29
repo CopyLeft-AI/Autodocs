@@ -159,15 +159,24 @@ are asked. The default is `trained`.
 | Control codes (colors, cursor) | shown without their first character | left out |
 
 In the style `conversation` a recording is a conversation between a person and
-programs. There is no fixed list of event kinds, and no code decides where an
-event begins. The rules are plain language in `prompts/`:
+programs. There is no fixed list of event kinds. The models read one line per
+action instead of one per key (`reading.py`): keys typed one after another, or
+the same special key several times. Echoes are left out.
+
+    <user_input line="102">ip an</user_input>
+    <user_input line="103">[Backspace]</user_input>
+    <user_input line="104">ddr[Enter]</user_input>
+
+Model 0 decides which of these lines begin an event; it cannot cut inside one.
+The rules are plain language in `prompts/`:
 
 - `conversation_common.txt`: the goal, how to read a recording, what a segment
   is. Both models get this text first, so a server that keeps its prompt cache
   can reuse it.
 - `conversation_model0.txt`: list the segments, with one example.
 - `conversation_model1.txt`: label one segment.
-- `conversation_branches.txt`: group segments that belong together.
+- `conversation_branches.txt`: find the tasks, groups of segments that serve one goal.
+- `conversation_inside.txt`: find smaller groups inside a group.
 
 Model 1 also gets the text of an input in one piece, with backspaces applied as
 every terminal does. With other special keys (arrows, Tab, Ctrl) it reads the
@@ -175,8 +184,7 @@ keys itself.
 
 Edit these files to change the behaviour; restart the service afterwards.
 
-A recording that does not fit is read in parts of about 200 lines at 6144
-tokens. The last segment of a part is read again at the start of the next one,
+A recording that does not fit is read in parts of at most 60 of these lines. The last segment of a part is read again at the start of the next one,
 because the part may end inside it. The end of a recording is read twice for
 the same reason: models sometimes stop too early. A part whose request or answer
 is too long is halved. An answer without any segment fails the job; it is never
@@ -194,12 +202,10 @@ person does something else each time. These are the leaves. For such a leaf
 Model 1 also reads the input line before and after it.
 
 When all leaves have a label, Model 1 gets their list and names groups of
-neighbours that do one thing together (`branches.py`). The list says which
-steps were one input, up to Enter; whether they become a group, and its name,
-is for the model to decide. Each group becomes one entry of a shorter list, and
-the question is asked again until nothing more belongs together. Models like to
-name whole tasks at once, so Model 1 is then also asked for smaller groups
-inside each group. So a branch can hold branches, for example a command, the
+neighbours that do one thing together (`branches.py`). It is asked for whole tasks first, and then for
+smaller groups inside each group. This second list says which steps were one
+input, up to Enter; whether they become a group, and its name, is for the model
+to decide. So a branch can hold branches, for example a command, the
 command with its answer, and a whole task. There are no fixed kinds of
 branches.
 

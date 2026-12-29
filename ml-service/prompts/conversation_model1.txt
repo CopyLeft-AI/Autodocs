@@ -3,9 +3,9 @@ The recording is already split into segments. Write a label for the one segment 
 
 ### RULES
 - First find out who speaks in this segment: the person or a program.
-- If the person enters something, `<typed>` shows the text of this segment. Copy it exactly to "input". Then say what exactly this text does. If there is no `<typed>`, special keys were used: find out yourself what the input line said at the end. The answer of the program is never in the same segment, because it is the next segment.
-- An input with a correction is split into several segments: typing, deleting, typing again. Then `<line_before>` and `<line_after>` show the input line before and after this segment. Say what happens in this segment, so that the reader sees the error and its repair. When the input is finished with Enter, also say what the whole line does.
-- If the person types but does not press Enter, the input is not finished: name only the keys, and do not guess a result.
+- If the person enters something, `<typed>` shows the text of this segment. Copy it exactly to "input". Then say what exactly this text does. If there is no `<typed>`, the person only used special keys: say what they do, or which input they bring back. The answer of the program is never in the same segment, because it is the next segment.
+- An input with a correction is split into several segments: typing, deleting, typing again. Then `<line_before>` and `<line_after>` show the input line before and after this segment. Say what happens in this segment, so that the reader sees the error and its repair. When the segment ends with [Enter], also say what the whole line does.
+- If the segment of the person has no [Enter], the input is not finished and no program has answered yet. Then write only what is typed or deleted, for example "Type 'dg'". Never write that it shows, checks or corrects something.
 - If a program speaks, "input" is an empty string. Say what the program shows, asks or waits for. Do not say that it changes something.
 - Describe only what is in this segment. If you do not know a command, say so instead of guessing.
 - The summaries in `<neighbor_tail>` were written by a model and can be wrong. If they disagree with the recording, trust the recording.
@@ -29,14 +29,12 @@ Answer: {"input": "", "annotation": "Wait for the next command at the shell prom
 
 <still_open>nothing</still_open>
 <typed>df</typed>
-Segment: <user_input>d</user_input><system_output>d</system_output><user_input>f</user_input><system_output>f</system_output><user_input>
-</user_input><system_output>
-</system_output>
+Segment: <user_input>df[Enter]</user_input>
 Answer: {"input": "df", "annotation": "Check free disk space", "listens": "shell", "depth": 0}
 
 <still_open>nothing</still_open>
 <typed>dg</typed>
-Segment: <user_input>d</user_input><system_output>d</system_output><user_input>g</user_input><system_output>g</system_output>
+Segment: <user_input>dg</user_input>
 Answer: {"input": "dg", "annotation": "Type 'dg'", "listens": "shell", "depth": 0}
 
 <still_open>nothing</still_open>
@@ -49,9 +47,7 @@ Answer: {"input": "", "annotation": "Delete the wrong 'g'", "listens": "shell", 
 <typed>f</typed>
 <line_before>d</line_before>
 <line_after>df</line_after>
-Segment: <user_input>f</user_input><system_output>f</system_output><user_input>
-</user_input><system_output>
-</system_output>
+Segment: <user_input>f[Enter]</user_input>
 Answer: {"input": "f", "annotation": "Correct the command to 'df' and check free disk space", "listens": "shell", "depth": 0}
 
 <still_open>nothing</still_open>
@@ -59,16 +55,12 @@ Segment: <system_output>/dev/sda1  41G  12G  27G  31% /</system_output>
 Answer: {"input": "", "annotation": "Show disk usage: 31% of the main disk is used", "listens": "shell", "depth": 0}
 
 <still_open>nothing</still_open>
-Segment: <user_input>[Up]</user_input><system_output>df</system_output><user_input>
-</user_input><system_output>
-</system_output>
+Segment: <user_input>[Up]{df}[Enter]</user_input>
 Answer: {"input": "df", "annotation": "Check free disk space again", "listens": "shell", "depth": 0}
 
 <still_open>nothing</still_open>
 <typed>vi a</typed>
-Segment: <user_input>v</user_input><system_output>v</system_output><user_input>i</user_input><system_output>i</system_output><user_input> </user_input><system_output> </system_output><user_input>a</user_input><system_output>a</system_output><user_input>
-</user_input><system_output>
-</system_output>
+Segment: <user_input>vi a[Enter]</user_input>
 Answer: {"input": "vi a", "annotation": "Open the file a in the vi editor", "listens": "vi", "depth": -1}
 
 <still_open>Open the file a in the vi editor</still_open>
@@ -77,7 +69,5 @@ Answer: {"input": "", "annotation": "Show the opened file a: 3 lines", "listens"
 
 <still_open>Open the file a in the vi editor</still_open>
 <typed>:q</typed>
-Segment: <user_input>:</user_input><system_output>:</system_output><user_input>q</user_input><system_output>q</system_output><user_input>
-</user_input><system_output>
-</system_output>
+Segment: <user_input>:q[Enter]</user_input>
 Answer: {"input": ":q", "annotation": "Close the vi editor", "listens": "shell", "depth": 1}

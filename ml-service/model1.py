@@ -21,6 +21,7 @@ from llamacpp_chat import AnswerTooLong, chat_completion as llama_chat_completio
 from inference_retry import InferenceTarget, inference_target
 from inference_retry import IncompleteInferenceResponse, run_inference, subject
 from conversation import LABEL_TOKENS, TYPED_CHARS, build_label_prompt, finishes_input, input_line, shorten, typed_text
+from reading import as_xml, event_lines
 from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from config import StepConfig, load_config
 from context_window import estimate_tokens, history_budget, newest_that_fit
@@ -247,6 +248,9 @@ def build_inputs(pkg: dict, depth_in_words: bool = False) -> str:
     truncated_targets = []
 
     for i, xml in zip(pkg["target_idxs"], pkg["target_events"]):
+        if depth_in_words:
+            lines = event_lines(xml)
+            xml = "\n".join(as_xml(line, MAX_CHARS // max(1, min(len(lines), 6))) for line in lines) or xml
         if len(xml) > MAX_CHARS:
             snipped_xml = (
                 xml[:1000]

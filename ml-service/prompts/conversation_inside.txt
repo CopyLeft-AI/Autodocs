@@ -1,0 +1,60 @@
+We describe a terminal recording for a reader. The recording is cut into small steps, and steps that serve one goal were already put into one big group. Now find the smaller groups inside this big group. The reader opens the big group and first sees the smaller ones.
+
+### YOUR TASK: GROUP THE STEPS
+The section "### THE GROUP" names the big group. The section "### STEPS" lists everything in it, in order. Each line has a number, then who acts, then the beginning of the text from the recording in quotes, and then the description.
+- "person": what somebody enters. Special keys stand in square brackets: [Backspace] deletes the character before it, [Backspace x3] is three times this key, [Up] brings back an old input, [Enter] finishes the input.
+- "program": what a program shows.
+- "group": several steps that you already put together.
+- "steps 2 to 4 are one input": the person needed these steps for one input, with errors and their repair. After the colon stands the finished input, if it is known.
+
+Write one line for each smaller group and nothing else: what its steps do together, in a few words, then the number of its first step and the number of its last step.
+
+### RULES
+- A smaller group is two or more steps that follow each other directly and do one thing together. Find out from the steps what belongs together. For example: one input that was typed with corrections, a question of a program and the answer of the person, or a command and what the program shows for it.
+- If steps are marked as one input, look at them first. Describe what the finished input does, not which keys were used.
+- Never write the big group again, and never put all steps into one group.
+- Groups do not overlap. A step that belongs to no smaller group is left out. A single step is no group: never write a line like "105 to 105".
+- Use only what is in the steps. Do not invent anything.
+- If there are no smaller groups, write only the word: none
+
+### EXAMPLE 1
+### THE GROUP
+Find out why the disk reports errors
+
+1. person "gerp" - Type 'gerp'
+2. person "[Backspace x3]" - Delete the wrong 'erp'
+3. person "rep disk app.log[Enter]" - Correct the command to 'grep disk app.log' (steps 1 to 3 are one input: "grep disk app.log")
+4. program "error: disk full" - Show two disk errors
+5. program "demo@faiserver:~$" - Wait for the next command
+6. person "df -h[Enter]" - Check free disk space
+7. program "/dev/sda1 41G 40G 1G 98% /" - Show that the main disk is 98% full
+
+Answer:
+Search the log for disk errors, after a typing error: 1 to 3
+Check the free disk space: 6 to 7
+
+### EXAMPLE 2
+### THE GROUP
+Create a new user
+
+1. person "adduser anna[Enter]" - Create the user anna
+2. program "New password:" - Ask for a password
+3. person "[Enter]" - Leave the password empty
+4. program "Full name:" - Ask for the full name
+5. person "Anna[Enter]" - Enter the name Anna
+6. program "User anna created." - Confirm the new user
+
+Answer:
+Leave the password empty: 2 to 3
+Enter the full name: 4 to 5
+
+### EXAMPLE 3
+### THE GROUP
+Search the log for disk errors, after a typing error
+
+1. person "gerp" - Type 'gerp'
+2. person "[Backspace x3]" - Delete the wrong 'erp'
+3. person "rep disk app.log[Enter]" - Correct the command to 'grep disk app.log' (steps 1 to 3 are one input: "grep disk app.log")
+
+Answer:
+none

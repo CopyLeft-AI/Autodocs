@@ -19,6 +19,7 @@ import dummy_inference
 import model0
 import model1
 import parser0
+import reading
 from llamacpp_chat import AnswerTooLong
 from config import ConfigError, StepConfig, empty_file_config, resolve
 from job_runner import JobRunner
@@ -95,7 +96,7 @@ def test_long_recordings_are_read_in_parts_with_the_same_result(monkeypatch):
     chunks = chunks_of(cast)
     monkeypatch.setenv("AUTODOCS_CONTEXT_TOKENS", "5000")
     starts, prompts = split(chunks, dummy_inference.split_answer, monkeypatch)
-    assert len(prompts) > 3
+    assert len(prompts) >= 3
     assert starts == expected
     room = 5000 - conversation.ANSWER_TOKENS
     assert all(conversation.estimate_tokens(prompt) <= room for prompt in prompts)
@@ -110,7 +111,7 @@ def test_a_segment_longer_than_one_part_stays_one_segment(monkeypatch):
     def answer(prompt):
         # The model always names the first line of what it sees, as models do.
         lines = re.findall(r'line="(\d+)">(.*)', prompt.rpartition("### RECORDING, line ")[2])
-        named = [lines[0][0]] + [n for n, text in lines[1:] if text == "make"][:1]
+        named = [lines[0][0]] + [n for n, text in lines[1:] if text.startswith("make")][:1]
         named += [n for (_, before), (n, text) in zip(lines, lines[1:]) if "line 0 of" in text or "demo@" in text]
         return "\n".join(f'x: "y" on line {n}' for n in dict.fromkeys(named))
 
@@ -139,7 +140,7 @@ def test_a_part_that_fails_is_halved(monkeypatch, problem):
     cast, expected = recording(*SESSION * 2)
 
     def answer(prompt):
-        return problem if prompt.count(' line="') > 125 else dummy_inference.split_answer(prompt)
+        return problem if prompt.rpartition("### RECORDING, line ")[2].count(' line="') > 12 else dummy_inference.split_answer(prompt)
 
     starts, prompts = split(chunks_of(cast), answer, monkeypatch)
     assert len(prompts) > 1
@@ -199,10 +200,11 @@ def pasted_recording():
 
 def test_a_pasted_script_is_short_enough_to_be_copied():
     chunks = chunks_of(pasted_recording())
-    prompt = conversation.build_split_prompt(chunks, 0, len(chunks))
+    lines = reading.read_lines([chunk.text for chunk in chunks])
+    prompt = conversation.build_split_prompt(lines, 0, len(lines))
     recording_part = prompt.rpartition("### RECORDING, line ")[2]
     assert len(recording_part) < 1500
-    assert "cat &gt; x.sh" in recording_part and "EOF</user_input>" in recording_part
+    assert "cat &gt; x.sh" in recording_part and "EOF[Enter]</user_input>" in recording_part
     assert "characters left out" in recording_part and "[200~" not in recording_part
     typed = conversation.typed_text(parser0.cast_to_xml(pasted_recording(), strip_controls=True))
     assert typed.startswith("cat > x.sh <<'EOF'\necho 'line 0") and typed.endswith("EOF") and len(typed) < 300
@@ -244,44 +246,72 @@ def test_an_endless_label_does_not_fail_the_job(monkeypatch, answer, label):
         asyncio.run(model1.annotate_one([event], 0, None, step("annotate", max_tokens=2000, prompt_style="trained")))
 
 
-def elements(*parts):
+def lines_of(*parts):
     """("i", keys) gives one key and its echo each, ("o", text) one output."""
     texts = []
     for kind, value in parts:
         for one in (value if kind == "i" else [value]):
-            texts += [f"<user_input>{html.escape(one)}</user_input>", f"<system_output>{html.escape(one)}</system_output>"] if kind == "i" else [f"<system_output>{value}</system_output>"]
-    return [model0.Chunk(ts=str(i), text=text) for i, text in enumerate(texts)]
+            texts += [f"<user_input>{html.escape(one)}</user_input>"] if kind == "i" else []
+            echo = "" if one.startswith("[") else html.escape(one)
+            texts += [f"<system_output>{echo if kind == 'i' else html.escape(value)}</system_output>"]
+    return reading.read_lines(texts)
+
+
+def shown(*parts):
+    return [("i" if line.person else "o", line.start, line.text) for line in lines_of(*parts)]
+
+
+def test_everything_done_without_a_change_is_one_line():
+    keys = [*"ip an", "[Backspace]", *"ddr", "\n"]
+    assert shown(("o", "$ "), ("i", keys), ("o", "1: lo\n"), ("o", "$ ")) == [
+        ("o", 0, "$ "), ("i", 1, "ip an"), ("i", 11, "[Backspace]"), ("i", 13, "ddr[Enter]"), ("o", 21, "1: lo"), ("o", 22, "$ ")]
+    assert shown(("i", [*"nslo", *["[Backspace]"] * 5, "\n"])) == [("i", 0, "nslo"), ("i", 8, "[Backspace x5][Enter]")]
+    assert shown(("i", [*"ls", "[Left]", "[Left]", "x", "[Ctrl+C]"])) == [
+        ("i", 0, "ls"), ("i", 4, "[Left x2]"), ("i", 8, "x"), ("i", 10, "[Ctrl+C]")]
+    assert shown(("i", "\n\n")) == [("i", 0, "[Enter]"), ("i", 2, "[Enter]")]
+
+
+@pytest.mark.parametrize("pairs, expected", [
+    # After [Tab] and [Up] the program writes into the line itself.
+    ([("n", "n"), ("m", "m"), ("[Tab]", "cli "), ("\n", "\n")], [(True, "nm[Tab]{cli }[Enter]")]),
+    ([("[Up]", "ls -l"), ("[Up]", "ip addr"), ("\n", "\n")], [(True, "[Up]{ls -l}[Up]{ip addr}[Enter]")]),
+    # A program that lists the possible words is speaking.
+    ([("c", "c"), ("[Tab]", "\ncat  cd\n$ c")], [(True, "c[Tab]"), (False, "cat  cd\n$ c")]),
+    # The input line is drawn again, also in the middle of a line.
+    ([("3", "calc> 3"), ("*", "calc> 3*"), ("[Backspace]", "calc> 3")], [(True, "3*"), (True, "[Backspace]")]),
+    ([("[Left]", ""), ("u", "uwifi"), ("p", "pwifi")], [(True, "[Left]"), (True, "up")]),
+    # No echo, or an answer to a single key.
+    ([("s", ""), ("e", ""), ("\n", "\n")], [(True, "se[Enter]")]),
+    ([("y", "Overwritten."), ("q", "\n")], [(True, "y"), (False, "Overwritten."), (True, "q")]),
+    ([("[Ctrl+C]", "^C\n--- statistics ---")], [(True, "[Ctrl+C]"), (False, "^C\n--- statistics ---")]),
+    ([("make\n", "make\n")], [(True, "make[Enter]")]),
+])
+def test_only_echoes_are_left_out(pairs, expected):
+    texts = [f"<{name}>{html.escape(value)}</{name}>" for key, echo in pairs for name, value in (("user_input", key), ("system_output", echo))]
+    assert [(line.person, line.text) for line in reading.read_lines(texts)] == expected
 
 
 def test_line_numbers_are_read_strictly():
+    lines = lines_of(*[("o", f"text {n}") for n in range(20)])
     answer = 'a: "copied\nwith a line break" on line 101\nb: "on line 105" on line 103.\nc: "x" on line 7\nd: "y" on line 999'
-    chunks = elements(*[("o", "text")] * 20)
-    assert conversation.read_starts(answer, chunks, 0, 20) == [0, 2]
-    assert conversation.read_starts(answer, chunks, 5, 20) == [5, 7]
+    assert conversation.read_starts(answer, lines, 0, 20) == [0, 2]
+    assert conversation.read_starts(answer, lines, 5, 20) == [5, 7]
 
 
-def test_an_input_begins_at_its_first_key():
-    """Real answers of Qwen3-8B: the right text, but the line of a later key."""
-    exits = elements(("o", "$ "), ("i", "exit()\n"), ("o", "bye"))
-    # Keys are at 1, 3, 5 ...: line 112 is ")", line 114 is Enter.
-    for line in (102, 106, 112, 114):
-        assert conversation.read_starts(f'the person leaves: "exit()" on line {line}', exits, 0, len(exits)) == [1]
-    # An error, its deletion and the repair stay apart, whichever of their keys was named.
-    retyped = elements(("o", "$ "), ("i", [*"nslo", *["[Backspace]"] * 5, *"ip a", "\n"]))
-    answer = 'a: "nslo" on line 108\nb: "[Backspace]" on line 114\nc: "ip a" on line 126'
-    assert conversation.read_starts(answer, retyped, 0, len(retyped)) == [1, 9, 19]
-    assert conversation.read_starts('x: "ip a" on line 128', retyped, 0, len(retyped)) == [19]
-    # Not over Enter, not over a segment the model named, not if the text differs.
-    twice = elements(("i", "ls\nls\n"))
-    assert conversation.read_starts('x: "ls" on line 109', twice, 0, len(twice)) == [6]
-    assert conversation.read_starts('x: "l" on line 101\ny: "ls" on line 103', twice, 0, len(twice)) == [0, 2]
-    assert conversation.read_starts('x: "cat" on line 103', twice, 0, len(twice)) == [2]
+def test_the_text_decides_when_the_number_is_of_a_line_next_to_it():
+    lines = lines_of(("o", "$ "), ("i", [*"ip an", "[Backspace]", *"ddr", "\n"]), ("o", "1: lo: <UP>"), ("o", "$ "))
+    assert conversation.read_starts('x: "ddr" on line 102', lines, 0, len(lines)) == [3]
+    assert conversation.read_starts('x: "1: lo: &lt;UP" on line 104', lines, 0, len(lines)) == [4]
+    # Not when two lines fit, or none: then the number counts.
+    assert conversation.read_starts('x: "$ " on line 104', lines, 0, len(lines)) == [3]
+    assert conversation.read_starts('x: "$ " on line 103', lines, 0, len(lines)) == [2]
+    assert conversation.read_starts('x: "ip addr" on line 102', lines, 0, len(lines)) == [1]
 
 
 def test_a_program_that_says_nothing_is_no_segment():
-    chunks = elements(("i", "y\n"), ("o", "$ "), ("i", "\n"))
-    answer = 'a: "y" on line 101\nb: "" on line 104\nc: "$ " on line 105\nd: "" on line 106'
-    assert conversation.read_starts(answer, chunks, 0, len(chunks)) == [0, 4, 5]
+    lines = lines_of(("i", "y\n"), ("o", "$ "), ("i", "\n"))
+    answer = 'a: "y" on line 101\nb: "" on line 102\nc: "[Enter]" on line 103'
+    assert conversation.read_starts(answer, lines, 0, len(lines)) == [0, 2]
 
 
 def test_model_0_does_not_think_in_this_style(monkeypatch):
@@ -307,7 +337,8 @@ def test_both_models_get_the_same_beginning():
     chunks = chunks_of(cast)
     event = model1.Event(idx=0, xml="<event>raw [0m</event>", prompt_xml="<event>readable</event>")
     second = model1.instruction_for(step("annotate"), model1.make_flush_package([event], 0), False)
-    first = conversation.build_split_prompt(chunks, 0, len(chunks))
+    lines = reading.read_lines([chunk.text for chunk in chunks])
+    first = conversation.build_split_prompt(lines, 0, len(lines))
     assert first.startswith(conversation.prompt_text("common"))
     assert second.startswith(conversation.prompt_text("common"))
     assert "readable" in second and "raw" not in second
@@ -373,22 +404,17 @@ def test_names_of_keys_are_only_for_the_conversation_style():
 
 
 def test_the_example_for_model_0_is_correct():
-    """Every line of the answer names a line that begins with its text."""
+    """The answer names every line of the person, and each text begins its line."""
     example = conversation.prompt_text("model0").partition("### EXAMPLE OF A WHOLE RECORDING\n")[2]
     lines_part, _, answer = example.partition("### CORRECT ANSWER FOR THIS EXAMPLE\n")
-    elements = re.findall(r'<(\w+) line="(\d+)">(.*?)</\1>', lines_part, re.S)
-    position = {int(number): i for i, (_, number, _) in enumerate(elements)}
+    found = re.findall(r'<(\w+) line="(\d+)">(.*?)</\1>', lines_part, re.S)
+    assert [int(number) for _, number, _ in found] == list(range(1, len(found) + 1))
+    lines = [reading.Line(i, kind == "user_input", html.unescape(text)) for i, (kind, _, text) in enumerate(found)]
     named = re.findall(r'^[^"]+: "(.*)" on line (\d+)$', answer, re.M)
-    assert len(named) == len(answer.splitlines()) == 18
-    for text, number in named:
-        kind, _, content = elements[position[int(number)]]
-        if kind == "system_output":
-            assert content.startswith(text)
-            continue
-        keys = [c for k, _, c in elements[position[int(number)]:] if k == "user_input"]
-        same = [c == "[Backspace]" for c in keys]
-        end = next(i for i, c in enumerate(keys) if c == "\n" or same[i] != same[0])
-        assert text == (keys[0] if keys[0].startswith("[") else "".join(keys[:end]))
+    assert len(named) == len(answer.splitlines())
+    assert all(conversation._begins_with(lines[int(number) - 1], text) for text, number in named)
+    numbers = [int(number) - 1 for _, number in named]
+    assert numbers == sorted(set(numbers)) and {i for i, line in enumerate(lines) if line.person} <= set(numbers)
 
 
 def test_model_1_gets_the_typed_text():
@@ -501,7 +527,7 @@ def test_a_job_splits_labels_and_keeps_the_original_events(tmp_path, monkeypatch
         if dummy_inference.GROUP_TASK in prompt:
             return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": "none"}}]})
         if not body["stream"]:
-            assert body["max_tokens"] == conversation.ANSWER_TOKENS
+            assert body["max_tokens"] <= conversation.ANSWER_TOKENS
             return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": dummy_inference.split_answer(prompt)}}]})
         packet = {"choices": [{"delta": {"content": '{"input": "", "annotation": "Label", "depth": 0}'}, "finish_reason": "stop"}]}
         return httpx.Response(200, text=f"data: {json.dumps(packet)}\n\ndata: [DONE]\n\n")

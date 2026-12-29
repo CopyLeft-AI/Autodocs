@@ -1,145 +1,65 @@
 ### YOUR TASK: SPLIT THE RECORDING
 The section "### RECORDING" at the end contains a whole recording. Read it from beginning to end and list every segment in order.
 
-Write one line for each segment and nothing else: in a few words of your own, what the person does or what the program tells, then the text of the segment in quotes, and then the number of its first line. The text is what the person types in this segment, or the first words that the program shows. For a special key write its name once, also if it is pressed several times. After the text, find the line that contains the beginning of this text and copy its number. For the person, this is the line of the first key, not of the last key.
+Write one line for each segment and nothing else: in a few words of your own, what the person does or what the program tells, then the beginning of the segment in quotes, and then the number of its first line.
 
-- Never list single keys of the same segment: keys typed one after another are one line of your answer, and [Backspace] several times is one line. Never list echoes. List Enter only if the person presses nothing else for this input.
-- Copy errors exactly as they were typed. The next segments show how they were repaired.
-- An echo belongs to the keys of the person. Never write that a program shows or repeats what the person enters.
-- Never write that a program shows more. That is no new segment, it belongs to the segment before it. Leave it out.
-- A program can say nothing after an input. Then the next segment follows directly.
+- Every `<user_input>` is a segment. Leave none out, also not a single [Backspace].
+- A `<system_output>` begins a segment if a program begins to speak, if it tells something clearly different than before, or if it waits for the next input, for example with a prompt.
+- One output often arrives in several pieces, for example the lines of a list or of a progress display. Name only the first piece. Never write that a program shows more.
+- Copy errors of the person exactly as they were typed. The next segments show how they were repaired.
 - Copy each line number exactly from the recording. The first and the last line number stand in the heading "### RECORDING".
 - Continue until the last line of the recording. Then stop.
-- If you think before you answer, think briefly. Do not repeat the recording line by line. Look only for the places where the person begins to do something else and where a program begins to speak.
 
 ### EXAMPLE OF A WHOLE RECORDING
 <system_output line="1">demo@faiserver:~$ </system_output>
-<user_input line="2">c</user_input>
-<system_output line="3">c</system_output>
-<user_input line="4">a</user_input>
-<system_output line="5">a</system_output>
-<user_input line="6">t</user_input>
-<system_output line="7">t</system_output>
-<user_input line="8">[Backspace]</user_input>
-<user_input line="10">[Backspace]</user_input>
-<user_input line="12">[Backspace]</user_input>
-<user_input line="14">g</user_input>
-<system_output line="15">g</system_output>
-<user_input line="16">r</user_input>
-<system_output line="17">r</system_output>
-<user_input line="18">e</user_input>
-<system_output line="19">e</system_output>
-<user_input line="20">p</user_input>
-<system_output line="21">p</system_output>
-<user_input line="22"> </user_input>
-<system_output line="23"> </system_output>
-<user_input line="24">d</user_input>
-<system_output line="25">d</system_output>
-<user_input line="26">i</user_input>
-<system_output line="27">i</system_output>
-<user_input line="28">s</user_input>
-<system_output line="29">s</system_output>
-<user_input line="30">k</user_input>
-<system_output line="31">k</system_output>
-<user_input line="32"> </user_input>
-<system_output line="33"> </system_output>
-<user_input line="34">a</user_input>
-<system_output line="35">a</system_output>
-<user_input line="36">p</user_input>
-<system_output line="37">p</system_output>
-<user_input line="38">p</user_input>
-<system_output line="39">p</system_output>
-<user_input line="40">.</user_input>
-<system_output line="41">.</system_output>
-<user_input line="42">l</user_input>
-<system_output line="43">l</system_output>
-<user_input line="44">o</user_input>
-<system_output line="45">o</system_output>
-<user_input line="46">g</user_input>
-<system_output line="47">g</system_output>
-<user_input line="48">
-</user_input>
-<system_output line="49">
-
-</system_output>
-<system_output line="50">error: disk full
-</system_output>
-<system_output line="51">error: disk slow
-</system_output>
-<system_output line="52">demo@faiserver:~$ </system_output>
-<user_input line="53">[Up]</user_input>
-<system_output line="54">grep disk app.log</system_output>
-<user_input line="55">
-</user_input>
-<system_output line="56">
-
-</system_output>
-<system_output line="57">error: disk slow
-</system_output>
-<system_output line="58">demo@faiserver:~$ </system_output>
-<user_input line="59">c</user_input>
-<system_output line="60">c</system_output>
-<user_input line="61">a</user_input>
-<system_output line="62">a</system_output>
-<user_input line="63">l</user_input>
-<system_output line="64">l</system_output>
-<user_input line="65">c</user_input>
-<system_output line="66">c</system_output>
-<user_input line="67">
-</user_input>
-<system_output line="68">
-
-</system_output>
-<system_output line="69">calc> </system_output>
-<user_input line="70">3</user_input>
-<system_output line="71">calc> 3</system_output>
-<user_input line="72">*</user_input>
-<system_output line="73">calc> 3*</system_output>
-<user_input line="74">4</user_input>
-<system_output line="75">calc> 3*4</system_output>
-<user_input line="76">
-</user_input>
-<system_output line="77">
-
-</system_output>
-<system_output line="78">12
-</system_output>
-<system_output line="79">calc> </system_output>
-<user_input line="80">q</user_input>
-<system_output line="81">calc> q</system_output>
-<user_input line="82">u</user_input>
-<system_output line="83">calc> qu</system_output>
-<user_input line="84">t</user_input>
-<system_output line="85">calc> qut</system_output>
-<user_input line="86">[Backspace]</user_input>
-<system_output line="87">calc> qu</system_output>
-<user_input line="88">i</user_input>
-<system_output line="89">calc> qui</system_output>
-<user_input line="90">t</user_input>
-<system_output line="91">calc> quit</system_output>
-<user_input line="92">
-</user_input>
-<system_output line="93">
-
-</system_output>
-<system_output line="94">demo@faiserver:~$ </system_output>
+<user_input line="2">cat</user_input>
+<user_input line="3">[Backspace x3]</user_input>
+<user_input line="4">grep disk app.log[Enter]</user_input>
+<system_output line="5">error: disk full</system_output>
+<system_output line="6">error: disk slow</system_output>
+<system_output line="7">demo@faiserver:~$ </system_output>
+<user_input line="8">[Up]{grep disk app.log}[Enter]</user_input>
+<system_output line="9">error: disk slow</system_output>
+<system_output line="10">demo@faiserver:~$ </system_output>
+<user_input line="11">./back[Tab]{up.sh }/data[Enter]</user_input>
+<system_output line="12">Copying 3 folders to /mnt/backup</system_output>
+<system_output line="13">photos: done</system_output>
+<system_output line="14">letters: done</system_output>
+<user_input line="15">[Ctrl+C]</user_input>
+<system_output line="16">^C
+Stopped. 2 of 3 folders are copied.</system_output>
+<system_output line="17">demo@faiserver:~$ </system_output>
+<user_input line="18">calc[Enter]</user_input>
+<system_output line="19">calc&gt; </system_output>
+<user_input line="20">3*4[Enter]</user_input>
+<system_output line="21">12</system_output>
+<system_output line="22">calc&gt; </system_output>
+<user_input line="23">qut</user_input>
+<user_input line="24">[Backspace]</user_input>
+<user_input line="25">it[Enter]</user_input>
+<system_output line="26">demo@faiserver:~$ </system_output>
 
 ### CORRECT ANSWER FOR THIS EXAMPLE
 the shell waits: "demo@faiserver:~$" on line 1
 the person types a wrong command: "cat" on line 2
-the person deletes it: "[Backspace]" on line 8
-the person searches a log file for disk problems: "grep disk app.log" on line 14
-the program finds two lines: "error: disk full" on line 50
-the shell waits again: "demo@faiserver:~$" on line 52
-the person brings back the search and starts it again: "[Up]" on line 53
-the program finds one line: "error: disk slow" on line 57
-the shell waits again: "demo@faiserver:~$" on line 58
-the person starts a calculator: "calc" on line 59
-the calculator waits: "calc>" on line 69
-the person asks for a calculation: "3*4" on line 70
-the calculator answers: "12" on line 78
-the calculator waits again: "calc>" on line 79
-the person begins to type quit, with an error: "qut" on line 80
-the person deletes the wrong key: "[Backspace]" on line 86
-the person finishes the word and leaves the calculator: "it" on line 88
-the shell waits again: "demo@faiserver:~$" on line 94
+the person deletes it: "[Backspace x3]" on line 3
+the person searches a log file for disk problems: "grep disk app.log" on line 4
+the program finds two lines: "error: disk full" on line 5
+the shell waits again: "demo@faiserver:~$" on line 7
+the person brings back the search and starts it again: "[Up]" on line 8
+the program finds one line: "error: disk slow" on line 9
+the shell waits again: "demo@faiserver:~$" on line 10
+the person starts a backup: "./back" on line 11
+the program copies folders: "Copying 3 folders to /mnt/backup" on line 12
+the person stops the program: "[Ctrl+C]" on line 15
+the program tells how far it came: "^C" on line 16
+the shell waits again: "demo@faiserver:~$" on line 17
+the person starts a calculator: "calc" on line 18
+the calculator waits: "calc&gt;" on line 19
+the person asks for a calculation: "3*4" on line 20
+the calculator answers: "12" on line 21
+the calculator waits again: "calc&gt;" on line 22
+the person begins to type quit, with an error: "qut" on line 23
+the person deletes the wrong key: "[Backspace]" on line 24
+the person finishes the word and leaves the calculator: "it" on line 25
+the shell waits again: "demo@faiserver:~$" on line 26

@@ -8,31 +8,32 @@ The model gets the list of steps and names groups. Each group then becomes one
 step of a shorter list, and the model is asked again, until it finds nothing
 more. Models like to name whole tasks at once, so they are then asked in the
 other direction too: which smaller groups are inside this one? So a branch can
-hold other branches, to any depth. There is no list of
-kinds of branches and no rule about where one begins: only the model decides.
+hold other branches, to any depth. There is no list of kinds of branches and no
+rule about where one begins: only the model decides.
 """
 
-import html
 import json
 import re
 from dataclasses import dataclass, replace
 from typing import AsyncIterator, Awaitable, Callable, List, Optional, Sequence, Tuple
 
 import httpx
-from lxml import etree
 
 from config import StepConfig
 from context_window import context_tokens, estimate_tokens
 from conversation import (
-    ANSWER_TOKENS, FIRST_LINE, TEMPLATE_TOKENS, _is_too_long, complete, finishes_input, prompt_text, shorten, typed_text,
+    ANSWER_TOKENS, FIRST_LINE, TEMPLATE_TOKENS, _is_too_long, complete, finishes_input, prompt_text, typed_text,
 )
 from inference_retry import InferenceTarget, inference_target, run_inference, subject
 from llamacpp_chat import AnswerTooLong
 from model1 import Event, input_before, input_start
+from reading import event_lines, shorten
 
 # The models find a few levels. This only stops one that never says "none", in
 # each direction.
 MAX_LEVELS = 6
+# Upwards a small model soon only repeats names, so it is asked only twice.
+LEVELS_UP = 2
 # How much of the recording stands next to a description.
 TEXT_CHARS = 70
 # Small models lose track of very long lists, even when they would fit.
@@ -41,7 +42,6 @@ LONGEST_PART = 60
 SMALLEST_PART = 4
 
 _GROUP = re.compile(r"^[-*\s]*(?:\d+[.)]\s+)?(?P<text>\S.*?)\s*:?\s+(?P<first>\d+)\s*(?:to|-)\s*(?P<last>\d+)[\s.]*$", re.MULTILINE)
-_REPEATED_KEY = re.compile(r"\[([^\[\]]+)\](?:\[\1\])+")
 
 
 @dataclass(frozen=True)
@@ -70,17 +70,10 @@ class Branch:
 def leaf_step(position: int, event_xml: str, summary: str, input_from: Optional[int] = None, finished: Optional[str] = None) -> Step:
     """A leaf as the model reads it: who acts, how the text begins, the description.
     """
-    typed, shown = [], []
-    for element in etree.fromstring(event_xml).iter("user_input", "system_output"):
-        (typed if element.tag == "user_input" else shown).append(html.unescape(element.text or ""))
-    if any(typed):
-        who = "person"
-        text = "".join("[Enter]" if key and not key.strip("\r\n") else key for key in typed)
-        text = _REPEATED_KEY.sub(lambda keys: f"[{keys[1]} x{len(keys[0]) // (len(keys[1]) + 2)}]", text)
-    else:
-        who = "program"
-        text = next((line for line in "".join(shown).splitlines() if line.strip()), "")
-    text = text.replace("\r", "").replace("\n", "[Enter]").rstrip() if who == "person" else text.strip()
+    lines = event_lines(event_xml)
+    typed = [line.text for line in lines if line.person]
+    who = "person" if typed else "program"
+    text = "".join(typed) if typed else next((part for line in lines for part in line.text.splitlines() if part.strip()), "").strip()
     if len(text) > TEXT_CHARS:
         # The end of an input says whether it is finished.
         text = f"{text[:TEXT_CHARS - 20]}...{text[-17:]}" if who == "person" else f"{text[:TEXT_CHARS - 3]}..."
@@ -103,23 +96,24 @@ def leaf_steps(events: Sequence[Event]) -> List[Step]:
 
 
 def build_group_prompt(steps: Sequence[Step], within: Optional[str] = None) -> str:
-    """Ask for groups of these steps; `within` names the group that holds all of them."""
+    """Ask for groups of these steps; `within` names the group that holds all of them.
+
+    Without it the model looks for whole tasks, and hints about single inputs
+    would only distract it.
+    """
     number = {step.first: FIRST_LINE + i for i, step in enumerate(steps)}
     lines = []
     for i, step in enumerate(steps):
         line = f"{FIRST_LINE + i}. {step.act} - {step.summary}"
-        if step.input_from in number:
+        if within is not None and step.input_from in number:
             line += f" (steps {number[step.input_from]} to {FIRST_LINE + i} are one input"
             line += f': "{shorten(step.finished, TEXT_CHARS)}")' if step.finished else ")"
         lines.append(" ".join(line.split("\n")))
     heading = f"### STEPS, number {FIRST_LINE} to number {FIRST_LINE + len(steps) - 1}"
-    parts = [prompt_text("branches"), "\n".join((heading, *lines))]
+    parts = [prompt_text("branches" if within is None else "inside")]
     if within is not None:
-        parts.append(
-            f"All these steps are already one group: {within}\n"
-            "Now find the smaller groups inside it. An input that was typed in several steps is such a group. "
-            "Never write a group that holds all these steps."
-        )
+        parts.append(f"### THE GROUP\n{within}")
+    parts.append("\n".join((heading, *lines)))
     return "\n\n".join((*parts, "Answer:"))
 
 
@@ -224,13 +218,17 @@ async def find_branches(
                 next_first = first + groups.pop()[0]
             for begin, stop, text in groups:
                 begin, stop = first + begin, first + stop
+                # A group with the name of a group around or inside it says nothing new.
+                known = [within or "", *(member.summary for member in steps[begin:stop + 1] if member.act == "group")]
+                if text.casefold() in (name.casefold() for name in known):
+                    continue
                 yield begin, stop, Branch(steps[begin].first, steps[stop].last, text, index)
             first, limit = next_first, len(steps)
 
     # What lies directly inside each branch, and how deep the branch is.
     inside: List[Tuple[Branch, List[Step], int]] = []
     steps = list(leaves)
-    for level in range(1, MAX_LEVELS + 1):
+    for level in range(1, LEVELS_UP + 1):
         merged: List[Step] = []
         position = 0
         async for begin, stop, branch in group(steps, None, f"Grouping {len(steps)} annotations, level {level}"):
