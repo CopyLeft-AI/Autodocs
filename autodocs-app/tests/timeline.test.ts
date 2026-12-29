@@ -72,8 +72,8 @@ describe('shortcuts', () => {
   });
 
   test('the help lists every key that does something', () => {
-    expect([press('?', { shiftKey }), press('.')]).toEqual(['help', 'nextEntry']);
-    const single = ['a', 'c', 'e', 'f', 's', '.', '?', ' ', 'End', 'Delete', 'ArrowUp', 'ArrowDown', 'Escape'].map((key) => press(key));
+    expect([press('?', { shiftKey }), press(','), press('.')]).toEqual(['help', 'previousEntry', 'nextEntry']);
+    const single = ['a', 'c', 'e', 'f', 's', ',', '.', '?', ' ', 'End', 'Delete', 'ArrowUp', 'ArrowDown', 'Escape'].map((key) => press(key));
     const used = [...single, press('A', { shiftKey }), press('E', { shiftKey }), press('ArrowLeft', { ctrlKey }), press('ArrowRight', { ctrlKey })];
     expect(used).not.toContain(null);
     expect(new Set<string | null>(SHORTCUTS.flatMap((entry) => entry.commands))).toEqual(new Set<string | null>(used));

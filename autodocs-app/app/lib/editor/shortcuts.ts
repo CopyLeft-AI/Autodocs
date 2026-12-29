@@ -2,12 +2,12 @@
 export type Command =
   | 'setA' | 'setB' | 'create' | 'toggle' | 'toEnd' | 'delete' | 'inactivityBack' | 'inactivityForward'
   | 'previousKeyframe' | 'nextKeyframe' | 'seek' | 'focus' | 'escape'
-  | 'eventStart' | 'eventEnd' | 'nextEntry' | 'help';
+  | 'eventStart' | 'eventEnd' | 'previousEntry' | 'nextEntry' | 'help';
 
 export interface KeyPress { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean; }
 
 const PLAIN: Record<string, Command> = {
-  a: 'eventStart', e: 'eventEnd', '.': 'nextEntry', c: 'create', ' ': 'toggle', End: 'toEnd', Delete: 'delete',
+  a: 'eventStart', e: 'eventEnd', ',': 'previousEntry', '.': 'nextEntry', c: 'create', ' ': 'toggle', End: 'toEnd', Delete: 'delete',
   ArrowUp: 'previousKeyframe', ArrowDown: 'nextKeyframe', s: 'seek', f: 'focus', Escape: 'escape',
   '?': 'help',
 };
@@ -20,7 +20,7 @@ export const SHORTCUTS: Array<{ keys: string; text: string; commands: Command[];
   { keys: 'Space', text: 'Play or pause', commands: ['toggle'] },
   { keys: 'a', text: 'Go to the start of the event', commands: ['eventStart'] },
   { keys: 'e', text: 'Go to the last item in the event', commands: ['eventEnd'] },
-  { keys: '.', text: 'Go one entry of the recording forward', commands: ['nextEntry'] },
+  { keys: ', and .', text: 'Go one entry of the recording back or forward', commands: ['previousEntry', 'nextEntry'] },
   { keys: 'Up, Down', text: 'Previous or next start or end of an annotation', commands: ['previousKeyframe', 'nextKeyframe'] },
   { keys: 'Ctrl + Left, Ctrl + Right', text: 'Previous or next activity after a pause', commands: ['inactivityBack', 'inactivityForward'] },
   { keys: 's', text: 'Go to a time', commands: ['seek'] },

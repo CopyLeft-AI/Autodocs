@@ -172,6 +172,9 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
   const jumpToStart = (annotation: Annotation) => { select(annotation); pause(); seek(annotation.startMs); };
   const jumpToLastItem = (annotation: Annotation) => { select(annotation); pause(); seek(lastItemTime(recording?.events ?? [], annotation)); };
 
+  /** One entry of the recording back or forward; at either end there is none. */
+  const stepTo = (entry: { timeMs: number } | undefined) => { if (entry) { pause(); seek(entry.timeMs); } };
+
   const create = async () => {
     // A running model's timeline is not editable: new annotations go to a stored one.
     const target = layers.some((layer) => layer.id === storedLayerId) ? storedLayerId : layerToOpen(layers, session.annotations);
@@ -251,10 +254,8 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
     focus: toggleFocus,
     eventStart: () => { const target = selected ?? underPlayhead; if (target) jumpToStart(target); },
     eventEnd: () => { const target = selected ?? underPlayhead; if (target) jumpToLastItem(target); },
-    nextEntry: () => {
-      const next = recording?.events.find((event) => event.timeMs > timeMs);
-      if (next) { pause(); seek(next.timeMs); }
-    },
+    previousEntry: () => stepTo(recording?.events.findLast((event) => event.timeMs < timeMs)),
+    nextEntry: () => stepTo(recording?.events.find((event) => event.timeMs > timeMs)),
     help: () => setDialog('shortcuts'),
     escape: () => { setSelectedId(null); setFocusing(false); setConfirmingDelete(false); setRangeA(null); setRangeB(null); setSeeking(false); },
   };
