@@ -5,14 +5,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Annotation } from '@/app/lib/annotations/types';
 import { actorOf, findNode, goalMap, keyTimesOf, snake } from '@/app/lib/editor/graph';
 import { formatTime } from '@/app/lib/editor/timeline';
-import { buildTree, countLeaves } from '@/app/lib/editor/tree';
+import { buildTree, countErrors, countLeaves } from '@/app/lib/editor/tree';
 import type { CastEvent } from '@/app/lib/cast/parse';
+import { ErrorCount, MARK_STYLES, MarkBadge } from './MarkBadge';
 
 const KINDS = {
   person: { label: 'Person', className: 'border-sky-400/60 bg-sky-500/15' },
   program: { label: 'Program', className: 'border-border bg-secondary' },
   unknown: { label: 'Step', className: 'border-border bg-secondary' },
   branch: { label: 'Branch', className: 'border-violet-400/70 bg-violet-500/20' },
+  error: { label: MARK_STYLES.error.label, className: MARK_STYLES.error.box },
+  repair: { label: MARK_STYLES.repair.label, className: MARK_STYLES.repair.box },
 };
 
 const NODE = { width: 184, height: 76, gapX: 36, gapY: 34 };
@@ -87,14 +90,14 @@ export function EventGraph({ annotations, events, selectedId, onSelect }: GraphP
               const { x, y } = at(index);
               const isSelected = annotation.id === selectedId;
               return (
-                <li key={annotation.id} className={`absolute flex flex-col overflow-hidden rounded-lg border ${kind.className} ${isSelected ? 'ring-2 ring-primary' : ''}`} style={{ left: x, top: y, width: NODE.width, height: NODE.height }}>
+                <li key={annotation.id} className={`absolute flex flex-col overflow-hidden rounded-lg border ${annotation.mark ? MARK_STYLES[annotation.mark].box : kind.className} ${isSelected ? 'ring-2 ring-primary' : ''}`} style={{ left: x, top: y, width: NODE.width, height: NODE.height }}>
                   <button type="button" onClick={() => onSelect(annotation)} aria-current={isSelected} title={annotation.text} className="min-h-0 flex-1 px-2 pt-1 text-left hover:bg-accent/60">
-                    <span className="block text-[11px] text-muted-foreground">{kind.label}, {formatTime(annotation.startMs, true)}</span>
+                    <span className="block text-[11px] text-muted-foreground">{annotation.mark ? <MarkBadge mark={annotation.mark} /> : kind.label}, {formatTime(annotation.startMs, true)}</span>
                     <span className={`text-xs leading-snug ${children.length > 0 ? 'line-clamp-1' : 'line-clamp-3'}`}>{annotation.text || 'No text yet'}</span>
                   </button>
                   {children.length > 0 && (
                     <button type="button" onClick={() => setOpenId(annotation.id)} aria-label={`Open "${annotation.text || 'No text yet'}"`} className="flex items-center justify-between border-t border-inherit px-2 py-0.5 text-[11px] hover:bg-accent/60">
-                      {steps(countLeaves(node))} inside <IconChevronRight size={13} />
+                      <span>{steps(countLeaves(node))} inside</span> <ErrorCount count={countErrors(node)} /> <IconChevronRight size={13} />
                     </button>
                   )}
                 </li>
@@ -103,7 +106,7 @@ export function EventGraph({ annotations, events, selectedId, onSelect }: GraphP
           </ol>
         </div>
       </div>
-      <Legend kinds={keyTimes.length > 0 ? ['person', 'program', 'branch'] : ['unknown', 'branch']} />
+      <Legend kinds={[...(keyTimes.length > 0 ? ['person', 'program'] as const : ['unknown'] as const), 'branch', ...(annotations.some(({ mark }) => mark) ? ['error', 'repair'] as const : [])]} />
     </div>
   );
 }
@@ -141,14 +144,14 @@ export function GoalMap({ annotations, selectedId, onSelect }: GraphProps) {
           })}
         </svg>
         <ol>
-          {boxes.map(({ annotation, column, row, steps: count }) => {
+          {boxes.map(({ annotation, column, row, steps: count, errors }) => {
             const isSelected = annotation.id === selectedId;
             return (
               <li key={annotation.id} className="absolute" style={{ left: left(column), top: top(row), width: BOX.width, height: BOX.height }}>
                 <button type="button" onClick={() => onSelect(annotation)} aria-current={isSelected} title={annotation.text}
                   className={`h-full w-full rounded-lg border px-2.5 text-left hover:border-primary ${KINDS.branch.className} ${isSelected ? 'ring-2 ring-primary' : ''}`}>
                   <span className="block truncate text-sm font-medium">{annotation.text || 'No text yet'}</span>
-                  <span className="block text-[11px] text-muted-foreground">{steps(count)}, {formatTime(annotation.endMs - annotation.startMs, true)}</span>
+                  <span className="block text-[11px] text-muted-foreground">{steps(count)}, {formatTime(annotation.endMs - annotation.startMs, true)} <ErrorCount count={errors} /></span>
                 </button>
               </li>
             );

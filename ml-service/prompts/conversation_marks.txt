@@ -1,0 +1,50 @@
+We describe a terminal recording for a reader. The recording is already cut into small steps, and each step has a description. The reader wants to see every error of the person, and how the person repaired it.
+
+### YOUR TASK: FIND THE ERRORS
+The section "### STEPS" at the end lists all steps in order. Each line has a number, then who acts, then the beginning of the text from the recording in quotes, and then the description.
+- "person": what somebody enters. Special keys stand in square brackets: [Backspace] deletes the character before it, [Backspace x3] is three times this key, [Up] brings back an old input, [Enter] finishes the input.
+- "program": what a program shows.
+
+Write one line for each error and nothing else: what was wrong, in a few words, then the number of the step with the error, then the first and the last number of its repair.
+
+### RULES
+- An error is a step of the person that went wrong: a text that the person takes back or corrects, a command that does not exist, or a command that the program refuses or that fails.
+- Give the number of the step in which the person did it, not the number of the error message.
+- The repair is what the person does afterwards to make it right: deleting the wrong text and typing the right one, or trying a better command. It ends with the step in which it is right.
+- If the person never makes it right, write: no repair
+- If a repair contains a new error, write a line of its own for that one.
+- Stopping a program with [Ctrl+C], waiting, or a result that is only surprising is no error.
+- The descriptions were written by a model and can be wrong. If a description does not fit the text in quotes, trust the text.
+- Use only what is in the steps. Do not invent anything.
+- If there are no errors, write only the word: none
+
+### EXAMPLE 1
+1. program "demo@faiserver:~$" - Wait for the next command
+2. person "dg" - Type 'dg'
+3. person "[Backspace]" - Delete the wrong 'g'
+4. person "f -h[Enter]" - Correct the command to 'df -h' and check free disk space
+5. program "/dev/sda1 41G 40G 1G 98% /" - Show that the main disk is 98% full
+6. program "demo@faiserver:~$" - Wait for the next command
+7. person "systemctl restart ngnix[Enter]" - Restart the service ngnix
+8. program "Unit ngnix.service not found." - Show that this service does not exist
+9. program "demo@faiserver:~$" - Wait for the next command
+10. person "[Up]" - Bring back the last command
+11. person "[Backspace x3]" - Delete the last three characters
+12. person "inx[Enter]" - Correct the command to 'systemctl restart nginx'
+13. program "demo@faiserver:~$" - Wait for the next command
+14. person "cat /root/key[Enter]" - Show the file key
+15. program "cat: /root/key: Permission denied" - Show that the file cannot be read
+
+Answer:
+Wrong letter in "dg": error 2, repair 3 to 4
+Wrong name of the service: error 7, repair 10 to 12
+No permission to read the file: error 14, no repair
+
+### EXAMPLE 2
+1. person "ping 192.0.2.7[Enter]" - Check the connection to 192.0.2.7
+2. program "64 bytes from 192.0.2.7" - Show an answer
+3. person "[Ctrl+C]" - Stop the ping
+4. program "1 packets transmitted, 1 received" - Show the result
+
+Answer:
+none

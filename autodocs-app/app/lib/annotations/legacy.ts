@@ -6,6 +6,7 @@ import type { CastEvent, Recording } from '../cast/parse';
 import type { SessionEvent } from '../session-content';
 import type { ResultBranch } from './analysis';
 import type { PortableAnnotation } from './librecode';
+import type { Mark } from './types';
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
@@ -50,16 +51,21 @@ export function timeAnalysisEvents(events: SessionEvent[], durationMs: number): 
     endMs: Math.max(starts[index], index + 1 < events.length ? starts[index + 1] - 1 : durationMs),
     text: event.label,
     depth: event.depth,
+    mark: null,
     claimedAuthor: null,
   }));
 }
+
+/** Put the marks of a result on its events. */
+export const markEvents = (events: PortableAnnotation[], eventIndexes: (number | null)[], marks: Map<number, Mark>): PortableAnnotation[] =>
+  events.map((event, position) => ({ ...event, mark: marks.get(eventIndexes[position] ?? -1) ?? null }));
 
 /** Branches last from the start of their first event to the end of their last. An event can be missing when it got no text. */
 export function timeBranches(branches: ResultBranch[], events: PortableAnnotation[], eventIndexes: (number | null)[]): (PortableAnnotation & { eventIndex: number })[] {
   return branches.flatMap(({ first, last, label, eventIndex }) => {
     const inside = events.filter((_, position) => eventIndexes[position] !== null && eventIndexes[position]! >= first && eventIndexes[position]! <= last);
     if (inside.length < 2) return [];
-    return [{ startMs: inside[0].startMs, endMs: inside.at(-1)!.endMs, text: label, depth: null, claimedAuthor: null, eventIndex }];
+    return [{ startMs: inside[0].startMs, endMs: inside.at(-1)!.endMs, text: label, depth: null, mark: null, claimedAuthor: null, eventIndex }];
   });
 }
 

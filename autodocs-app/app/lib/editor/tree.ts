@@ -70,6 +70,10 @@ export function pathTo(nodes: TreeNode[], id: string | null): Annotation[] {
   return [];
 }
 
+/** How many errors of the person lie inside. */
+export const countErrors = (node: TreeNode): number =>
+  node.children.reduce((sum, child) => sum + Number(child.annotation.mark === 'error') + countErrors(child), 0);
+
 /** How many single annotations lie inside. */
 export const countLeaves = (node: TreeNode): number =>
   node.children.reduce((sum, child) => sum + (child.children.length > 0 ? countLeaves(child) : 1), 0);

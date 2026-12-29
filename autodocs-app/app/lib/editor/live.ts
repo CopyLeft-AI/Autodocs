@@ -1,6 +1,6 @@
 /** Annotations a model is still making, in the shape the editor shows. */
-import { readResultBranches, readResultEventsWithIndexes } from '../annotations/analysis';
-import { eventsFromXml, timeAnalysisEvents, timeBranches } from '../annotations/legacy';
+import { readResultBranches, readResultEventsWithIndexes, readResultMarks } from '../annotations/analysis';
+import { eventsFromXml, markEvents, timeAnalysisEvents, timeBranches } from '../annotations/legacy';
 import type { Annotation, AnnotationLayer } from '../annotations/types';
 import type { SessionEvent } from '../session-content';
 import { compareInTree, isBranch } from './tree';
@@ -40,10 +40,11 @@ function readLines(lines: string[]): { event: SessionEvent; index: number | null
   });
 }
 
-function readBranches(lines: string[]) {
+/** Read line by line, so that a line that makes no sense does not hide the others. */
+function readEach<Item>(lines: string[], read: (lines: string[]) => Iterable<Item>): Item[] {
   return lines.flatMap((line) => {
     try {
-      return readResultBranches([line]);
+      return [...read([line])];
     } catch {
       return [];
     }
@@ -63,8 +64,9 @@ export function liveTimelines(jobs: LiveJob[], durationMs: number): LiveTimeline
     const layerId = `${PREFIX}${job.id}`;
     // The next event is not known yet, so the last one ends with its own content.
     const lastWrite = events.at(-1)!.content ? eventsFromXml(events.at(-1)!.content!).at(-1)?.timeMs : undefined;
-    const timed = timeAnalysisEvents(events, lastWrite ?? durationMs);
-    const branches = timeBranches(readBranches(linesOf(job)), timed, lines.map(({ index }) => index))
+    const eventIndexes = lines.map(({ index }) => index);
+    const timed = markEvents(timeAnalysisEvents(events, lastWrite ?? durationMs), eventIndexes, new Map(readEach(linesOf(job), readResultMarks)));
+    const branches = timeBranches(readEach(linesOf(job), readResultBranches), timed, eventIndexes)
       .sort((a, b) => compareInTree({ ...a, origin: 'ai' }, { ...b, origin: 'ai' }));
     const annotations = [...timed, ...branches].map((event, index): Annotation => ({
       id: index < timed.length ? `${layerId}:${index}` : `${layerId}:b${index - timed.length}`,
@@ -73,6 +75,7 @@ export function liveTimelines(jobs: LiveJob[], durationMs: number): LiveTimeline
       endMs: event.endMs,
       text: event.text,
       depth: event.depth,
+      mark: event.mark,
       origin: 'ai',
       authorName: null,
       aiBackend: null,
@@ -84,7 +87,7 @@ export function liveTimelines(jobs: LiveJob[], durationMs: number): LiveTimeline
       version: 0,
       createdAt: '',
     }));
-    const indexes = [...lines.map(({ index }) => index), ...branches.map((branch) => branch.eventIndex)];
+    const indexes = [...eventIndexes, ...branches.map((branch) => branch.eventIndex)];
     const requests = new Map(indexes.flatMap((index, position) => (index === null ? [] : [[annotations[position].id, { jobId: job.id, eventIndex: index }] as const])));
     return [{ layer: { id: layerId, title, position: Number.MAX_SAFE_INTEGER }, annotations, requests, running: job.status !== 'failed' }];
   });

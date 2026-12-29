@@ -1,7 +1,7 @@
 /** Where the boxes of the session graphs stand. Pure functions, no drawing. */
 import type { Annotation } from '../annotations/types';
 import type { CastEvent } from '../cast/parse';
-import { countLeaves, type TreeNode } from './tree';
+import { countErrors, countLeaves, type TreeNode } from './tree';
 
 /** Steps run to the right, then one row down and back, so that every arrow is short. */
 export function snake(index: number, columns: number): { column: number; row: number } {
@@ -38,6 +38,7 @@ export interface GoalBox {
   /** Rows can be halves: a goal stands in the middle of what lies inside it. */
   row: number;
   steps: number;
+  errors: number;
 }
 
 /** The branches as boxes, smaller ones to the right of the one they belong to; and how many steps are in none. */
@@ -45,7 +46,7 @@ export function goalMap(tree: TreeNode[]): { boxes: GoalBox[]; columns: number; 
   const boxes: GoalBox[] = [];
   let rows = 0;
   const place = (node: TreeNode, column: number, parentId: string | null): number => {
-    const box: GoalBox = { annotation: node.annotation, parentId, column, row: 0, steps: countLeaves(node) };
+    const box: GoalBox = { annotation: node.annotation, parentId, column, row: 0, steps: countLeaves(node), errors: countErrors(node) };
     boxes.push(box);
     const inside = node.children.filter((child) => child.children.length > 0).map((child) => place(child, column + 1, node.annotation.id));
     box.row = inside.length > 0 ? (inside[0] + inside.at(-1)!) / 2 : rows++;

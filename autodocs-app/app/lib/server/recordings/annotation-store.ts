@@ -6,7 +6,7 @@ import type { AnalysisModels } from '@/app/lib/annotations/analysis';
 import type { PortableAnnotation, PortableLayer } from '@/app/lib/annotations/librecode';
 import type { Annotation, AnnotationLayer, AnnotationOrigin } from '@/app/lib/annotations/types';
 
-export const ANNOTATION_COLUMNS = `id, layer_id AS "layerId", start_ms AS "startMs", end_ms AS "endMs", text, depth, origin,
+export const ANNOTATION_COLUMNS = `id, layer_id AS "layerId", start_ms AS "startMs", end_ms AS "endMs", text, depth, mark, origin,
   author_name AS "authorName", ai_backend AS "aiBackend", ai_model AS "aiModel",
   boundary_backend AS "boundaryBackend", boundary_model AS "boundaryModel",
   edited_by_name AS "editedByName", edited_at AS "editedAt", version, created_at AS "createdAt"`;
@@ -63,14 +63,14 @@ export async function insertAnnotatedLayer(client: PoolClient, sessionId: string
   }
   const rows = layer.annotations.map((annotation: PortableAnnotation, index: number) => ({
     start_ms: annotation.startMs, end_ms: annotation.endMs, text: annotation.text.replaceAll('\u0000', ''),
-    depth: annotation.depth, author_name: source.origin === 'imported' ? annotation.claimedAuthor : null,
+    depth: annotation.depth, mark: annotation.mark, author_name: source.origin === 'imported' ? annotation.claimedAuthor : null,
     ai_event_index: source.origin === 'ai' ? (source.eventIndexes?.[index] ?? null) : null,
   }));
   await client.query(
-    `INSERT INTO annotations (terminal_session_id, layer_id, start_ms, end_ms, text, depth, origin, author_name,
+    `INSERT INTO annotations (terminal_session_id, layer_id, start_ms, end_ms, text, depth, mark, origin, author_name,
                               ai_backend, ai_model, boundary_backend, boundary_model, ai_event_index, ai_job_id)
-     SELECT $1, $2, r.start_ms, r.end_ms, r.text, r.depth, $3, r.author_name, $4, $5, $6, $7, r.ai_event_index, $9
-     FROM json_to_recordset($8) AS r(start_ms int, end_ms int, text text, depth int, author_name text, ai_event_index int)`,
+     SELECT $1, $2, r.start_ms, r.end_ms, r.text, r.depth, r.mark, $3, r.author_name, $4, $5, $6, $7, r.ai_event_index, $9
+     FROM json_to_recordset($8) AS r(start_ms int, end_ms int, text text, depth int, mark text, author_name text, ai_event_index int)`,
     [sessionId, layerId, source.origin, models?.annotate?.backend ?? null, models?.annotate?.model ?? null,
       models?.boundaries?.backend ?? null, models?.boundaries?.model ?? null, JSON.stringify(rows),
       source.origin === 'ai' ? (source.jobId ?? null) : null],

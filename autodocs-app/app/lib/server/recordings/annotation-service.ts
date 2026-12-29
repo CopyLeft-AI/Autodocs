@@ -29,9 +29,9 @@ export async function createAnnotation(actor: Actor, sessionId: string, body: Re
     await requireAccess(actor.id, sessionId, 'annotate', client);
     await requireLayer(client, sessionId, input.layerId);
     const annotation = (await client.query<Annotation>(
-      `INSERT INTO annotations (terminal_session_id, layer_id, start_ms, end_ms, text, depth, origin, author_user_id, author_name)
-       VALUES ($1, $2, $3, $4, $5, $6, 'human', $7, $8) RETURNING ${ANNOTATION_COLUMNS}`,
-      [sessionId, input.layerId, input.startMs, input.endMs, input.text, input.depth, actor.id, actor.name],
+      `INSERT INTO annotations (terminal_session_id, layer_id, start_ms, end_ms, text, depth, mark, origin, author_user_id, author_name)
+       VALUES ($1, $2, $3, $4, $5, $6, $9, 'human', $7, $8) RETURNING ${ANNOTATION_COLUMNS}`,
+      [sessionId, input.layerId, input.startMs, input.endMs, input.text, input.depth, actor.id, actor.name, input.mark],
     )).rows[0];
     await recordRevision(client, { sessionId, annotationId: annotation.id, action: 'create', actor, summary: `Created ${excerpt(annotation.text)}`, after: annotation });
     return annotation;
@@ -56,10 +56,10 @@ export async function updateAnnotation(actor: Actor, sessionId: string, annotati
     if (changed.length === 0) return before;
     if (next.layerId) await requireLayer(client, sessionId, next.layerId);
     const after = (await client.query<Annotation>(
-      `UPDATE annotations SET layer_id = $2, start_ms = $3, end_ms = $4, text = $5, depth = $6,
+      `UPDATE annotations SET layer_id = $2, start_ms = $3, end_ms = $4, text = $5, depth = $6, mark = $9,
               edited_by_user_id = $7, edited_by_name = $8, edited_at = NOW(), version = version + 1
        WHERE id = $1 RETURNING ${ANNOTATION_COLUMNS}`,
-      [annotationId, merged.layerId, merged.startMs, merged.endMs, merged.text, merged.depth, actor.id, actor.name],
+      [annotationId, merged.layerId, merged.startMs, merged.endMs, merged.text, merged.depth, actor.id, actor.name, merged.mark],
     )).rows[0];
     await recordRevision(client, { sessionId, annotationId, action: 'update', actor, summary: `Changed ${changed.join(', ')} of ${excerpt(after.text)}`, before, after });
     return after;

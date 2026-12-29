@@ -2,7 +2,7 @@
 
 import { IconTrash } from '@tabler/icons-react';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import type { Annotation } from '@/app/lib/annotations/types';
+import { isMark, type Annotation } from '@/app/lib/annotations/types';
 import type { SessionEditor } from '@/app/lib/editor/use-session-editor';
 import { formatTime, parseTime } from '@/app/lib/editor/timeline';
 import { ProvenanceBadge } from './ProvenanceBadge';
@@ -133,6 +133,14 @@ export function AnnotationForm({ annotation, sessionId, actions, readOnly, timeM
           <option value={-1}>Starts a sub-task</option>
           <option value={0}>Same level</option>
           {[...new Set([1, 2, 3, annotation.depth ?? 0])].filter((depth) => depth > 0).sort((a, b) => a - b).map((depth) => <option key={depth} value={depth}>Closes {depth} level{depth > 1 ? 's' : ''}</option>)}
+        </select>
+      </label>}
+      {!isBranch(annotation) && <label className="block space-y-1">
+        <span className="text-xs text-muted-foreground">Error or repair</span>
+        <select value={annotation.mark ?? ''} disabled={readOnly} onChange={(event) => void actions.updateAnnotation(annotation, { mark: isMark(event.target.value) ? event.target.value : null })} className="w-full rounded border border-border bg-background px-2 py-1 text-sm">
+          <option value="">Neither</option>
+          <option value="error">An error</option>
+          <option value="repair">Repairs an error</option>
         </select>
       </label>}
       {!readOnly && (confirmingDelete ? (

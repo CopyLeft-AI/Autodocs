@@ -1,5 +1,6 @@
 /** What the analysis service returns, and the choices offered before running it. */
 import type { SessionEvent } from '../session-content';
+import { isMark, type Mark } from './types';
 
 export interface ModelUse { backend: string; model: string; }
 
@@ -47,6 +48,20 @@ export function readResultBranches(lines: string[]): ResultBranch[] {
   });
 }
 
+/** Which events are errors or repairs, by their ML index. This line is no event either. */
+export function readResultMarks(lines: string[]): Map<number, Mark> {
+  return new Map(lines.flatMap((line) => {
+    const { marks } = JSON.parse(line) as { marks?: unknown };
+    if (marks === undefined) return [];
+    if (!Array.isArray(marks)) throw new Error('Invalid marks returned by ML service.');
+    return marks.map((entry: unknown): [number, Mark] => {
+      const [index, mark] = Array.isArray(entry) ? entry as unknown[] : [];
+      if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0 || !isMark(mark)) throw new Error('Invalid marks returned by ML service.');
+      return [index, mark];
+    });
+  }));
+}
+
 /**
  * Preserve the original ML event.idx alongside the parsed events.
  * Older results without idx remain readable, but cannot be trace-linked.
@@ -66,8 +81,9 @@ export function readResultEventsWithIndexes(lines: string[]): {
       depth?: unknown;
       xml?: unknown;
       branch?: unknown;
+      marks?: unknown;
     };
-    if (item.branch !== undefined) continue;
+    if (item.branch !== undefined || item.marks !== undefined) continue;
 
     const depth = Number(item.depth);
     if (!Number.isInteger(depth) || typeof item.summary !== 'string') {

@@ -524,7 +524,7 @@ def test_a_job_splits_labels_and_keeps_the_original_events(tmp_path, monkeypatch
         body = json.loads(request.content)
         prompt = body["messages"][0]["content"]
         seen.append(prompt)
-        if dummy_inference.GROUP_TASK in prompt:
+        if dummy_inference.asks_for_list(prompt):
             return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": "none"}}]})
         if not body["stream"]:
             assert body["max_tokens"] <= conversation.ANSWER_TOKENS

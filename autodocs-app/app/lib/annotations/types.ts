@@ -2,6 +2,11 @@
 
 export type AnnotationOrigin = 'ai' | 'human' | 'imported';
 
+/** An error of the person, or a step that repairs one. */
+export type Mark = 'error' | 'repair';
+
+export const isMark = (value: unknown): value is Mark => value === 'error' || value === 'repair';
+
 export interface Annotation {
   id: string;
   layerId: string;
@@ -10,6 +15,7 @@ export interface Annotation {
   text: string;
   /** Hierarchy marker from the annotation model: -1 opens a sub-task, 0 continues, n closes n levels. An AI annotation without one is a branch: it stands for all annotations inside its time. */
   depth: number | null;
+  mark: Mark | null;
   origin: AnnotationOrigin;
   authorName: string | null;
   aiBackend: string | null;
@@ -60,6 +66,7 @@ export interface AnnotationInput {
   endMs: number;
   text: string;
   depth: number | null;
+  mark: Mark | null;
 }
 
 export type AnnotationChanges = Partial<AnnotationInput>;
