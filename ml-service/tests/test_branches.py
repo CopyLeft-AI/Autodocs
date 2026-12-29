@@ -71,12 +71,48 @@ def test_a_command_typed_in_pieces_is_one_branch_and_becomes_part_of_a_bigger_on
         branches.leaf_step(4, event(("o", "\n1: lo: &lt;UP&gt;\n")), "Show the interfaces"),
     ]
     answers = iter(['Enter the command "ip addr": 102 to 104', "Check the network: 102 to 103", "none"])
-    found, asked = find(steps, lambda _: next(answers), monkeypatch)
+    found, asked = find(steps, lambda _: next(answers, "none"), monkeypatch)
     assert [(b.first, b.last, b.summary, b.idx) for b in found] == [
         (1, 3, 'Enter the command "ip addr"', 100), (1, 4, "Check the network", 101)]
     assert '104. person "ddr[Enter]" - Type "ddr"' in asked[0][0] and '105. program "1: lo: <UP>"' in asked[0][0]
     assert '102. group - Enter the command "ip addr"\n103. program' in asked[1][0]
     assert not any(step.allow_thinking for _, step in asked)
+
+
+def test_smaller_groups_are_looked_for_inside_a_big_one(monkeypatch):
+    # What the real model does: it names whole tasks at once.
+    def answer(prompt):
+        within = re.search(r"already one group: (.*)", prompt)
+        if within is None:
+            return "none" if grouped(prompt) else "Check the network: 101 to 104\nSet up the wifi: 106 to 111"
+        return {
+            "Check the network": 'Check the network: 101 to 104\nEnter "ip addr": 102 to 103',
+            "Set up the wifi": "Add the connection: 101 to 104\nTurn it on: 105 to 106",
+            "Add the connection": 'Enter "add": 101 to 102',
+        }[within[1]]
+
+    purposes = []
+
+    async def on_request(purpose):
+        purposes.append(purpose)
+
+    found, asked = find(leaves(12), answer, monkeypatch, on_request=on_request)
+    assert [(b.first, b.last, b.summary) for b in found] == [
+        (0, 3, "Check the network"), (5, 10, "Set up the wifi"),
+        (1, 2, 'Enter "ip addr"'), (5, 8, "Add the connection"), (9, 10, "Turn it on"), (5, 6, 'Enter "add"')]
+    assert "101. program \"text 5\"" in asked[3][0], "Only the steps of the group are listed"
+    # Two steps cannot hold a smaller group, so nobody asks.
+    assert len(asked) == 5 and purposes[2] == 'Looking for smaller groups inside "Check the network"'
+
+
+def test_a_model_that_never_stops_looking_inside_is_stopped(monkeypatch):
+    def answer(prompt):
+        if "already one group" not in prompt:
+            return "none" if grouped(prompt) else "All: 101 to 130"
+        return f"Less: 101 to {numbers(prompt)[-1] - 1}"
+
+    found, _ = find(leaves(31), answer, monkeypatch)
+    assert len(found) == 1 + branches.MAX_LEVELS
 
 
 def test_a_list_that_is_too_long_is_read_in_parts(monkeypatch):
@@ -97,7 +133,7 @@ def test_a_list_that_is_too_long_is_read_in_parts(monkeypatch):
 
 
 def test_a_group_at_the_end_of_a_part_is_read_again(monkeypatch):
-    monkeypatch.setattr(branches, "_that_fit", lambda steps, first, room: min(first + 6, len(steps)))
+    monkeypatch.setattr(branches, "_that_fit", lambda steps, first, room, within=None: min(first + 6, len(steps)))
     size = 9
 
     def answer(prompt):

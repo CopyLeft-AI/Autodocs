@@ -192,9 +192,11 @@ Model 0 may cut an input into small pieces ("hit a few keys", "delete them",
 "enter a new command"). These are the leaves. When all leaves have a label,
 Model 1 gets their list and names groups of neighbours that do one thing
 together (`branches.py`). Each group becomes one entry of a shorter list, and
-the question is asked again until nothing more belongs together. So a branch can
-hold branches, for example a command, the command with its answer, and a whole
-task. There are no fixed kinds of branches; only the model decides.
+the question is asked again until nothing more belongs together. Models like to
+name whole tasks at once, so Model 1 is then also asked for smaller groups
+inside each group. So a branch can hold branches, for example a command, the
+command with its answer, and a whole task. There are no fixed kinds of
+branches; only the model decides.
 
 In a result a branch is a line `{"idx", "branch": [first, last], "summary"}`
 after the events, with the `idx` of its first and last event. If this step
