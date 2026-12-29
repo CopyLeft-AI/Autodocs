@@ -15,7 +15,7 @@ import { messageOf, request } from '@/app/lib/editor/api';
 import { isLiveId, layerToOpen, liveKey, liveTimelines, savedCounterpart } from '@/app/lib/editor/live';
 import { forgetSession, readResumePoint, saveResumePoint } from '@/app/lib/editor/resume';
 import { commandFor, isTypingTarget, type Command } from '@/app/lib/editor/shortcuts';
-import { annotationAt, formatTime, neighbourKeyframe, skipInactivity } from '@/app/lib/editor/timeline';
+import { annotationAt, formatTime, lastItemTime, neighbourKeyframe, skipInactivity } from '@/app/lib/editor/timeline';
 import { usePlayback } from '@/app/lib/editor/use-playback';
 import { useSessionEditor, type SessionEditor } from '@/app/lib/editor/use-session-editor';
 import { useAnalysisJobs } from '@/app/lib/use-analysis-jobs';
@@ -169,6 +169,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
 
   /** Selecting from a list also moves there. */
   const jumpTo = (annotation: Annotation) => { select(annotation); pause(); seek(focusing ? annotation.endMs : annotation.startMs); };
+  const jumpToLastItem = (annotation: Annotation) => { select(annotation); pause(); seek(lastItemTime(recording?.events ?? [], annotation)); };
 
   const create = async () => {
     // A running model's timeline is not editable: new annotations go to a stored one.
@@ -353,7 +354,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
                   <p>{readOnly ? 'Select an annotation on the timeline to read it.' : 'Select an annotation on the timeline, or mark a new one: A where it starts, B where it ends, then C.'}</p>
                   <ProvenanceLegend />
                 </div>)}
-            {tab === 'list' && <AnnotationList key={layerId} annotations={layerAnnotations} selectedId={selectedId} follow={layerIsLive} onSelect={jumpTo} />}
+            {tab === 'list' && <AnnotationList key={layerId} annotations={layerAnnotations} selectedId={selectedId} follow={layerIsLive} onSelect={jumpTo} onSeekToLastItem={jumpToLastItem} />}
             {tab === 'content' && (range ? <EventContent events={events} /> : <p className="text-sm text-muted-foreground">Select an annotation or set A and B to see its terminal content.</p>)}
             {tab === 'history' && <HistoryList base={editor.base} revision={editor.revision} />}
           </div>

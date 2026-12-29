@@ -4,7 +4,7 @@ import { describe, expect, test } from 'bun:test';
 // Ours
 import type { Annotation } from '../app/lib/annotations/types';
 import { commandFor } from '../app/lib/editor/shortcuts';
-import { annotationAt, fitViewport, follow, formatTime, neighbourKeyframe, outlineLevels, parseTime, pixelToTime, rulerTicks, skipInactivity, stackLanes, zoomAt } from '../app/lib/editor/timeline';
+import { annotationAt, fitViewport, follow, formatTime, lastItemTime, neighbourKeyframe, outlineLevels, parseTime, pixelToTime, rulerTicks, skipInactivity, stackLanes, zoomAt } from '../app/lib/editor/timeline';
 
 const note = (id: string, startMs: number, endMs: number): Annotation => ({ id, layerId: 'l', startMs, endMs } as Annotation);
 const events = [0, 1000, 20_000, 21_000, 60_000].map((timeMs) => ({ timeMs, code: 'o', data: '' }));
@@ -34,6 +34,14 @@ describe('navigation', () => {
     expect(skipInactivity(events, 30_000, -1, 60_000)).toBe(20_000);
     expect(skipInactivity(events, 20_000, -1, 60_000)).toBe(0);
     expect(skipInactivity([], 0, 1, 5)).toBe(5);
+  });
+
+  test('finds the last thing that happened in an event', () => {
+    // An analysed event ends 1 ms before the next one starts, often long after its last write.
+    expect(lastItemTime(events, { startMs: 1000, endMs: 19_999 })).toBe(1000);
+    expect(lastItemTime(events, { startMs: 0, endMs: 21_000 })).toBe(21_000);
+    // Nothing recorded there, or no recording: the end of the event.
+    expect([lastItemTime(events, { startMs: 30_000, endMs: 40_000 }), lastItemTime([], { startMs: 0, endMs: 5 })]).toEqual([40_000, 5]);
   });
 
   test('finds keyframes and the annotation under the playhead', () => {

@@ -10,6 +10,7 @@ All notable changes to this project are documented here, following
 - The annotations of a running analysis appear as they are made in the whole editor: as a timeline of their own ("AI, running"), in the List and in the Annotation tab, not only in the progress box. When the result is saved, the editor stays on it. A session opens on a timeline that has annotations.
 - The Inference Inspector also works while the analysis is still running, for the person who started it.
 - The dialog to run a model shows "Reasoning effort" only for Ollama, the only server that reads it.
+- Right-click an annotation in the List for "Seek to last item in event": the replay shows the terminal when the event was finished. A normal click still goes to its beginning.
 - Prompt style "conversation": a corrected, deleted or repeated input stays one segment. The models read special keys by name, for example `[Up]` or `[Ctrl+C]`. Model 0 no longer thinks in this style, because it then lists single keys, and a segment begins at the first key of the input it names.
 - Live AI annotation previews in the session editor and an inference log with request progress, retries, and provider errors.
 - Configurable per-request retries for each inference stage, with exponential backoff before restarting a failed analysis.
