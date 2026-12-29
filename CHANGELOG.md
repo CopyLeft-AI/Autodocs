@@ -11,6 +11,7 @@ All notable changes to this project are documented here, following
 - The Inference Inspector also works while the analysis is still running, for the person who started it.
 - The dialog to run a model shows "Reasoning effort" only for Ollama, the only server that reads it.
 - Branches (prompt style "conversation"): Model 1 also writes annotations for several events that belong together, such as a command typed in pieces, a command with its answer, or a whole task. Branches can hold branches.
+- Session graphs beside the replay: "Event graph" shows the steps in order, joined by arrows, and opens a branch to show the steps inside it. "Goal map" shows how the branches belong together. A click selects the annotation and moves the replay there.
 - The List in the session editor is now a Tree: branches open and close, and the Annotation tab shows what the selected annotation is part of. A person makes a branch by annotating a range that covers other annotations.
 - Model 0 is asked again for lines it skipped at the beginning of a part.
 - A click on an annotation in the Tree goes to the last item in the event, so the replay shows the terminal when the event was finished. Right-click it for "Seek to start of event". The keys `a` (start) and `e` (last item) do the same for the selected event, or the one at the playhead, and `,` and `.` go one entry of the recording back and forward. The capitals `A` and `E` set the start and end of a new event; the end marker was called B before.

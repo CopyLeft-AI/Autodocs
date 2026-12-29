@@ -26,6 +26,7 @@ import { EventContent } from './EventContent';
 import { HistoryList } from './HistoryList';
 import { LiveAnnotationDetails, LiveAnnotations } from './LiveAnnotations';
 import { ProvenanceLegend } from './ProvenanceBadge';
+import { EventGraph, GoalMap } from './SessionGraphs';
 import { ShareDialog } from './ShareDialog';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { TerminalView } from './TerminalView';
@@ -33,6 +34,8 @@ import { Timeline } from './Timeline';
 import { Transport, type TransportActions } from './Transport';
 
 type Tab = 'annotation' | 'tree' | 'content' | 'history';
+type View = 'replay' | 'events' | 'goals';
+const VIEWS: [View, string][] = [['replay', 'Replay'], ['events', 'Event graph'], ['goals', 'Goal map']];
 const TABS: Array<[Tab, string]> = [['annotation', 'Annotation'], ['tree', 'Tree'], ['content', 'Content'], ['history', 'History']];
 const headerButton = 'inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-accent';
 
@@ -75,6 +78,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
   const [focusing, setFocusing] = useState(false);
   const [hideMuted, setHideMuted] = useState(false);
   const [tab, setTab] = useState<Tab>('annotation');
+  const [view, setView] = useState<View>('replay');
   const [dialog, setDialog] = useState<'analysis' | 'share' | 'delete' | 'shortcuts' | null>(null);
   const [seeking, setSeeking] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -218,6 +222,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
   };
 
   const toggleFocus = () => {
+    setView('replay');
     if (!focusing) {
       const target = range ?? underPlayhead;
       if (!target) return;
@@ -338,8 +343,22 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
       {jobs.errorMessage && <p role="alert" className="text-xs text-destructive">{jobs.errorMessage}</p>}
 
       <div className="flex min-h-[10rem] flex-1 gap-2">
-        <section aria-label="Replay" className="flex min-w-0 flex-1 flex-col gap-2">
-          {recording
+        <section aria-label={VIEWS.find(([id]) => id === view)![1]} className="flex min-w-0 flex-1 flex-col gap-2">
+          <div role="group" aria-label="View" className="flex gap-1 text-sm">
+            {VIEWS.map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}
+                className={`rounded-lg border px-3 py-1 ${view === id ? 'border-primary bg-primary/15' : 'border-border text-muted-foreground hover:bg-accent'}`}>{label}</button>
+            ))}
+          </div>
+          {view !== 'replay' ? (
+            <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-border bg-card p-4">
+              {layerAnnotations.length === 0
+                ? <p className="text-sm text-muted-foreground">This timeline has no annotations yet.</p>
+                : view === 'events'
+                ? <EventGraph key={layerId} annotations={layerAnnotations} events={recording?.events ?? []} selectedId={selectedId} onSelect={jumpToLastItem} />
+                : <GoalMap annotations={layerAnnotations} selectedId={selectedId} onSelect={jumpToLastItem} />}
+            </div>
+          ) : recording
             ? <TerminalView recording={recording} timeMs={timeMs} focus={focus} hideMuted={hideMuted} />
             : <div className="flex flex-1 items-center justify-center rounded-lg border border-border text-sm text-muted-foreground">{session.recordingSource === 'missing' ? 'No terminal recording was stored for this session.' : 'Loading the recording…'}</div>}
           <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -348,7 +367,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
             {focusing && (
               <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={hideMuted} onChange={(event) => setHideMuted(event.target.checked)} /> Hide the rest completely</label>
             )}
-            {range && recording && <button type="button" onClick={() => play(range.startMs, range.endMs)} className={headerButton}>Play this event</button>}
+            {range && recording && <button type="button" onClick={() => { setView('replay'); play(range.startMs, range.endMs); }} className={headerButton}>Play this event</button>}
             {focusing && !range && <span className="text-xs text-muted-foreground">Select an annotation or set A and E.</span>}
           </div>
         </section>
