@@ -371,7 +371,6 @@ class JobRunner:
 
         The events took hours to describe; they are kept when this last step fails.
         """
-        leaves = branches.leaf_steps(events)
         count = 0
 
         async def report(purpose: str) -> None:
@@ -385,7 +384,7 @@ class JobRunner:
         try:
             async with httpx.AsyncClient() as client, record_job_inference(self.store, job_id):
                 async for branch in branches.find_branches(
-                    leaves, client, step, first_index=len(events),
+                    events, client, step,
                     before_request=control.checkpoint, on_request=report, defer_long_retries=True,
                 ):
                     count += 1

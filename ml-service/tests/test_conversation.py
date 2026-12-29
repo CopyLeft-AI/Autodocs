@@ -549,7 +549,8 @@ def test_a_job_splits_labels_and_keeps_the_original_events(tmp_path, monkeypatch
 
     status = asyncio.run(scenario())
     assert status["status"] == "completed", status
-    events = [json.loads(line) for line in status["result"]["content"]]
+    lines = [json.loads(line) for line in status["result"]["content"]]
+    events = [line for line in lines if "xml" in line]
     assert len(events) == len(expected)
     assert sum(prompt.count("SPLIT THE RECORDING") for prompt in seen) == 1
     assert "[01;34msrc" in events[2]["xml"], "Stored events keep what the terminal received"

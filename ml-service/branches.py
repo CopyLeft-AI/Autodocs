@@ -4,12 +4,15 @@ Model 0 cuts a recording into small steps, the leaves. Model 1 describes each
 leaf. Here it is asked for branches: annotations that cover several steps, such
 as a command that was typed in pieces, or everything that serves one goal.
 
-The model gets the list of steps and names groups. Each group then becomes one
-step of a shorter list, and the model is asked again, until it finds nothing
-more. Models like to name whole tasks at once, so they are then asked in the
-other direction too: which smaller groups are inside this one? So a branch can
-hold other branches, to any depth. There is no list of kinds of branches and no
-rule about where one begins: only the model decides.
+First come the inputs that were typed with corrections: "ip an", Backspace,
+"ddr" are three leaves of one input, and it ends with Enter. That is a fact of
+the recording, so each such input is a branch, and Model 1 only describes it.
+
+Then Model 1 gets the list of steps, where such an input is one step, and names
+groups: tasks first, and then smaller groups inside each of them. A group can
+become part of a bigger one, so a branch can hold other branches, to any depth.
+For these there is no list of kinds and no rule about where one begins: only
+the model decides.
 """
 
 import json
@@ -26,7 +29,7 @@ from conversation import (
 )
 from inference_retry import InferenceTarget, inference_target, run_inference, subject
 from llamacpp_chat import AnswerTooLong
-from model1 import Event, input_before, input_start
+from model1 import Event, annotate_one, input_start
 from reading import event_lines, shorten
 
 # The models find a few levels. This only stops one that never says "none", in
@@ -52,10 +55,6 @@ class Step:
     last: int
     act: str
     summary: str
-    # Only at the end of an input that has several steps: its first leaf, and the
-    # whole text where that is certain.
-    input_from: Optional[int] = None
-    finished: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -67,48 +66,41 @@ class Branch:
     idx: int
 
 
-def leaf_step(position: int, event_xml: str, summary: str, input_from: Optional[int] = None, finished: Optional[str] = None) -> Step:
-    """A leaf as the model reads it: who acts, how the text begins, the description.
-    """
+def _act(event_xml: str) -> str:
+    """Who acts, and how the text begins."""
     lines = event_lines(event_xml)
     typed = [line.text for line in lines if line.person]
-    who = "person" if typed else "program"
-    text = "".join(typed) if typed else next((part for line in lines for part in line.text.splitlines() if part.strip()), "").strip()
-    if len(text) > TEXT_CHARS:
-        # The end of an input says whether it is finished.
-        text = f"{text[:TEXT_CHARS - 20]}...{text[-17:]}" if who == "person" else f"{text[:TEXT_CHARS - 3]}..."
-    return Step(position, position, f'{who} "{text}"', summary, input_from, finished)
+    if not typed:
+        text = next((part for line in lines for part in line.text.splitlines() if part.strip()), "").strip()
+        return f'program "{text if len(text) <= TEXT_CHARS else text[:TEXT_CHARS - 3] + "..."}"'
+    text = "".join(typed)
+    # The end of an input says whether it is finished.
+    return f'person "{text if len(text) <= TEXT_CHARS else text[:TEXT_CHARS - 20] + "..." + text[-17:]}"'
+
+
+def _xml(event: Event) -> str:
+    return event.prompt_xml or event.xml
 
 
 def leaf_steps(events: Sequence[Event]) -> List[Step]:
     """The steps for all events that have a label."""
-    steps = []
-    for idx, event in enumerate(events):
-        if event.summary_xml is None:
-            continue
-        xml = event.prompt_xml or event.xml
-        begin = input_start(events, idx)
-        if begin < idx and finishes_input(xml):
-            steps.append(leaf_step(idx, xml, event.summary_xml, begin, typed_text(input_before(events, idx) + xml)))
-        else:
-            steps.append(leaf_step(idx, xml, event.summary_xml))
-    return steps
+    return [Step(i, i, _act(_xml(event)), event.summary_xml) for i, event in enumerate(events) if event.summary_xml is not None]
+
+
+def corrected_inputs(events: Sequence[Event]) -> List[Tuple[int, int]]:
+    """First and last event of each finished input that has several events."""
+    starts = ((input_start(events, i), i) for i, event in enumerate(events) if finishes_input(_xml(event)))
+    return [(first, last) for first, last in starts if first < last]
 
 
 def build_group_prompt(steps: Sequence[Step], within: Optional[str] = None) -> str:
     """Ask for groups of these steps; `within` names the group that holds all of them.
 
-    Without it the model looks for whole tasks, and hints about single inputs
-    would only distract it.
+    Without it the model looks for whole tasks.
     """
-    number = {step.first: FIRST_LINE + i for i, step in enumerate(steps)}
-    lines = []
-    for i, step in enumerate(steps):
-        line = f"{FIRST_LINE + i}. {step.act} - {step.summary}"
-        if within is not None and step.input_from in number:
-            line += f" (steps {number[step.input_from]} to {FIRST_LINE + i} are one input"
-            line += f': "{shorten(step.finished, TEXT_CHARS)}")' if step.finished else ")"
-        lines.append(" ".join(line.split("\n")))
+    lines = [
+        " ".join(f"{FIRST_LINE + i}. {step.act} - {step.summary}".split("\n")) for i, step in enumerate(steps)
+    ]
     heading = f"### STEPS, number {FIRST_LINE} to number {FIRST_LINE + len(steps) - 1}"
     parts = [prompt_text("branches" if within is None else "inside")]
     if within is not None:
@@ -150,7 +142,7 @@ def branch_line(branch: Branch) -> str:
     return json.dumps({"idx": branch.idx, "branch": [branch.first, branch.last], "summary": branch.summary})
 
 
-async def find_branches(
+async def find_groups(
     leaves: Sequence[Step],
     client: httpx.AsyncClient,
     step: StepConfig,
@@ -160,7 +152,7 @@ async def find_branches(
     on_request: Optional[Callable[[str], Awaitable[None]]] = None,
     defer_long_retries: bool = False,
 ) -> AsyncIterator[Branch]:
-    """Yield branches: first the big ones, then the smaller ones inside them.
+    """Yield groups of these steps: first the big ones, then the smaller ones inside them.
 
     `first_index` numbers the requests. `on_request` is told what is asked.
     """
@@ -248,3 +240,40 @@ async def find_branches(
         async for begin, stop, branch in group(members, outer.summary, f'Looking for smaller groups inside "{outer.summary}"'):
             inside.append((branch, members[begin:stop + 1], depth + 1))
             yield branch
+
+
+async def find_branches(
+    events: List[Event],
+    client: httpx.AsyncClient,
+    step: StepConfig,
+    *,
+    before_request: Optional[Callable[[], Awaitable[None]]] = None,
+    on_request: Optional[Callable[[str], Awaitable[None]]] = None,
+    defer_long_retries: bool = False,
+) -> AsyncIterator[Branch]:
+    """Yield all branches for events that have their labels."""
+    steps = leaf_steps(events)
+    inputs = corrected_inputs(events)
+    for number, (first, last) in enumerate(inputs):
+        if before_request:
+            await before_request()
+        if on_request:
+            await on_request(f"Describing input {number + 1} of {len(inputs)} that was typed with corrections")
+        xml = "".join(_xml(event) for event in events[first:last + 1])
+        whole = Event(idx=len(events) + number, xml=xml)
+        label = await annotate_one([*events[:first], whole], first, client, step, defer_long_retries=defer_long_retries)
+        if label is None:
+            continue
+        branch = Branch(first, last, str(label["summary"]), whole.idx)
+        yield branch
+        text = typed_text(xml)
+        act = f'person "{shorten(text, TEXT_CHARS)}[Enter]"' if text else _act(xml)
+        at = next((i for i, one in enumerate(steps) if first <= one.first <= last), None)
+        if at is not None:
+            steps = [one for one in steps if not first <= one.first <= last]
+            steps.insert(at, Step(first, last, act, branch.summary))
+    async for branch in find_groups(
+        steps, client, step, first_index=len(events) + len(inputs),
+        before_request=before_request, on_request=on_request, defer_long_retries=defer_long_retries,
+    ):
+        yield branch
