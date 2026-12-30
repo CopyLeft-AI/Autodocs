@@ -144,4 +144,8 @@ def test_model_1_knows_the_program_and_its_question():
     assert "<program>apt</program>\n  <screen_before>REMOVING:\nless\nContinue? [Y/n] &lt;</screen_before>" in asked
     answer = model1.build_inputs(model1.make_flush_package(events, 3), depth_in_words=True)
     assert "<program>" not in answer and "<screen_before>" not in answer
+    # The answer was not seen on the screen, as with a password: it is not repeated.
+    assert "<last_input>" not in answer
+    events[2].prompt_xml = events[2].prompt_xml.replace("<user_input>", '<user_input entered="n">')
+    assert "<last_input>n[Enter]</last_input>" in model1.build_inputs(model1.make_flush_package(events, 3), depth_in_words=True)
     assert "<program>" not in model1.build_inputs(model1.make_flush_package(events, 2))

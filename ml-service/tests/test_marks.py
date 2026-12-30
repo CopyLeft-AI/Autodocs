@@ -91,3 +91,19 @@ def test_other_failures_are_raised(monkeypatch):
     failure = httpx.HTTPStatusError("no", request=request, response=httpx.Response(404, request=request))
     with pytest.raises(httpx.HTTPStatusError):
         ask(5, lambda *_: failure, monkeypatch)
+
+
+def test_a_deletion_that_was_passed_over_is_asked_again(monkeypatch):
+    asked = []
+
+    async def fake(client, prompt, step, **_):
+        listed = prompt.rpartition("### STEPS, number ")[2]
+        asked.append(re.findall(r'^\d+\. person "(.*?)"', listed, re.M))
+        return "none" if len(asked) == 1 else "Wrong text: error 103, repair 104 to 105"
+
+    monkeypatch.setattr(marks, "complete", fake)
+    keys = ["a", "b", "c", "wrong", "[Backspace]", "right", "d", "e", "f"]
+    events = [Event(n, f'<event><user_input timestamp="1">{key}</user_input></event>', 0, "x") for n, key in enumerate(keys)]
+    found, requests = asyncio.run(marks.find_marks(events, None, STEP, first_index=9))
+    assert asked[1] == keys[1:8] and requests == len(asked) == 2
+    assert found == {3: "error", 4: "repair", 5: "repair"}

@@ -92,6 +92,12 @@ class InputLine:
         if name in "hl" and args in ("?1049", "?1047", "?47"):
             self.full_screen, self.known = name == "h", False
             return
+        if name == "h" and args == "?2004" and not self.full_screen:
+            # A line editor says so directly before it draws its prompt: a new input begins.
+            self.prompt, self.entered = None, False
+            if not self.known:
+                self.cells, self.cursor, self.known = [], 0, True
+            return
         if name == "m" or (name in "hl" and args.startswith("?")):
             return  # Colours and modes such as bracketed paste.
         if args and not args.isdigit():

@@ -84,11 +84,10 @@ async def find_marks(
     room = context_tokens() - step.max_tokens - TEMPLATE_TOKENS
     steps = input_steps(events)
     marks: Dict[int, str] = {}
-    first, size, requests = 0, LONGEST_PART, 0
-    while first < len(steps):
-        part = steps[first:first + size]
-        while len(part) > SMALLEST_PART and estimate_tokens(build_marks_prompt(part)) > room:
-            part = part[:len(part) * 3 // 4]
+    requests = 0
+
+    async def ask(first: int, part: Sequence[Step]) -> None:
+        nonlocal requests
         if before_request:
             await before_request()
         if on_request:
@@ -101,11 +100,8 @@ async def find_marks(
             answer = await run_inference(request, lambda: complete(
                 client, build_marks_prompt(part), request, defer_long_retries=defer_long_retries,
             ))
-        except (httpx.HTTPStatusError, RuntimeError) as error:
-            if _is_too_long(error) and len(part) > SMALLEST_PART:
-                size = len(part) // 2
-                continue
-            if not isinstance(error, AnswerTooLong):
+        except AnswerTooLong as error:
+            if len(part) > SMALLEST_PART:
                 raise
             answer = error.partial
         finally:
@@ -114,7 +110,28 @@ async def find_marks(
         for index, mark in read_marks(answer, part).items():
             if marks.get(index) != ERROR:
                 marks[index] = mark
+
+    first, size = 0, LONGEST_PART
+    while first < len(steps):
+        part = steps[first:first + size]
+        while len(part) > SMALLEST_PART and estimate_tokens(build_marks_prompt(part)) > room:
+            part = part[:len(part) * 3 // 4]
+        try:
+            await ask(first, part)
+        except (httpx.HTTPStatusError, RuntimeError) as error:
+            if _is_too_long(error) and len(part) > SMALLEST_PART:
+                size = len(part) // 2
+                continue
+            raise
         if first + len(part) >= len(steps):
             break
         first += max(1, len(part) - min(OVERLAP, len(part) // 3))
+
+    # In a long list the model passes over some deletions. It is asked once more
+    # about these, with only the steps around them; "none" is an answer too.
+    done = 0
+    for at, one in enumerate(steps):
+        if at >= done and _DELETES.match(one.act) and one.first not in marks:
+            begin, done = max(0, at - 3), min(len(steps), at + 4)
+            await ask(begin, steps[begin:done])
     return marks, requests
