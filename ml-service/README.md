@@ -167,7 +167,25 @@ the same special key several times. Echoes are left out.
     <user_input line="103">[Backspace]</user_input>
     <user_input line="104">ddr[Enter]</user_input>
 
-Model 0 decides which of these lines begin an event; it cannot cut inside one.
+A terminal gets output in pieces of any size, and a progress display writes over
+itself. So `screen.py` draws everything a program shows between two inputs, and
+the models read what stood on the screen in the end: `100%`, not each step
+before it. A step stays when something happened there: the person stopped it, an
+error followed, or nothing new came for 10 seconds. The row in which a program
+waits is a line of its own (`Continue? [Y/n]`). The stored events keep the
+recording as it was.
+
+    <system_output line="119">Reading package lists... Done
+    REMOVING:
+    ...</system_output>
+    <system_output line="120">Continue? [Y/n] </system_output>
+
+Model 0 decides which of these lines begin an event. It can also begin one at a
+row inside an output, for example where installing follows downloading. For every
+output it names the program that speaks (`apt`), or `unknown`. The header of the
+recording says which program it begins with (`SHELL`, or `command`). Model 1 gets
+this name, and for an input also the last rows on the screen, so that it knows
+which question a `n` answers.
 The rules are plain language in `prompts/`:
 
 - `conversation_common.txt`: the goal, how to read a recording, what a segment
@@ -188,9 +206,10 @@ shown, such as a password, is never part of it.
 
 Edit these files to change the behaviour; restart the service afterwards.
 
-A recording that does not fit is read in parts of at most 60 of these lines. The last segment of a part is read again at the start of the next one,
-because the part may end inside it. The end of a recording is read twice for
-the same reason: models sometimes stop too early. A part whose request or answer
+A recording that does not fit is read in parts of at most 40 of
+these lines. The last segment of a part is read again at the start of the next one, because the part may end inside it. The end of a recording is read twice for
+the same reason: models sometimes stop too early. If the answer is
+too long, the next part begins at the last segment it names; a part whose request
 is too long is halved. An answer without any segment fails the job; it is never
 replaced by a guess. When Model 1 gives no usable label, the event is labelled
 "No label: the model gave no usable answer." and the job goes on.

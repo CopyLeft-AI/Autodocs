@@ -77,7 +77,7 @@ def split_answer(prompt: str) -> str:
     """Prompt style "conversation": name every segment of the recording."""
     recording = prompt.rpartition("### RECORDING, line ")[2]
     segments = [
-        (line, "the person enters something" if kind == "user_input" else "a program says something", text.split("\n")[0])
+        (line, "person: enters something" if kind == "user_input" else "dummysh: says something", text.split("\n")[0])
         for kind, line, text in re.findall(r'<(user_input|system_output) line="(\d+)">(.*?)</\1>', recording, re.S)
     ]
     return "\n".join(f'{words}: "{text}" on line {line}' for line, words, text in segments)

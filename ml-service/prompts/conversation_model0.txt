@@ -1,38 +1,50 @@
 ### YOUR TASK: SPLIT THE RECORDING
 The section "### RECORDING" at the end contains a whole recording. Read it from beginning to end and list every segment in order.
 
-Write one line for each segment and nothing else: in a few words of your own, what the person does or what the program tells, then the beginning of the segment in quotes, and then the number of its first line.
+Write one line for each segment and nothing else: who acts, then in a few words of your own what the person does or what the program tells, then the beginning of the segment in quotes, and then the number of its line.
 
+- Who acts is `person`, or the name of the program that speaks, for example `bash`, `apt` or `less`. If you cannot find out which program it is, write `unknown`.
+- The section "### THE PROGRAM THAT RUNS AT THE BEGINNING" names the program that runs when the recording begins. It speaks until the person starts another program. When that one ends, the program before it speaks again.
+- Some commands start a second program that shows their output: when a long list stops with a row like "lines 1-23" or ":", the pager `less` is speaking.
 - Every `<user_input>` is a segment. Leave none out, also not a single [Backspace].
-- A `<system_output>` begins a segment if a program begins to speak, if it tells something clearly different than before, or if it waits for the next input, for example with a prompt.
-- One output often arrives in several pieces, for example the lines of a list or of a progress display. Name only the first piece. Never write that a program shows more.
+- Every `<system_output>` is a segment. Write one more line with the same line number only if a clearly different phase begins inside it, and then quote the row in which that phase begins. Never list single rows, packages or files. A step of a progress display is only worth a line of its own if something happens there, for example an error, or if it says that nothing new came for a long time.
 - Copy errors of the person exactly as they were typed. The next segments show how they were repaired.
 - Copy each line number exactly from the recording. The first and the last line number stand in the heading "### RECORDING".
 - Continue until the last line of the recording. Then stop.
+
+### EXAMPLE: THE PROGRAM THAT RUNS AT THE BEGINNING
+bash
 
 ### EXAMPLE OF A WHOLE RECORDING
 <system_output line="1">demo@faiserver:~$ </system_output>
 <user_input line="2">cat</user_input>
 <user_input line="3">[Backspace x3]</user_input>
 <user_input line="4">grep disk app.log[Enter]</user_input>
-<system_output line="5">error: disk full</system_output>
-<system_output line="6">error: disk slow</system_output>
-<system_output line="7">demo@faiserver:~$ </system_output>
-<user_input line="8">[Up]{grep disk app.log}[Enter]</user_input>
-<system_output line="9">error: disk slow</system_output>
-<system_output line="10">demo@faiserver:~$ </system_output>
-<user_input line="11">./back[Tab]{up.sh }/data[Enter]</user_input>
-<system_output line="12">Copying 3 folders to /mnt/backup</system_output>
-<system_output line="13">photos: done</system_output>
-<system_output line="14">letters: done</system_output>
-<user_input line="15">[Ctrl+C]</user_input>
-<system_output line="16">^C
-Stopped. 2 of 3 folders are copied.</system_output>
-<system_output line="17">demo@faiserver:~$ </system_output>
-<user_input line="18">calc[Enter]</user_input>
-<system_output line="19">calc&gt; </system_output>
-<user_input line="20">3*4[Enter]</user_input>
-<system_output line="21">12</system_output>
+<system_output line="5">error: disk full
+error: disk slow</system_output>
+<system_output line="6">demo@faiserver:~$ </system_output>
+<user_input line="7">[Up]{grep disk app.log}[Enter]</user_input>
+<system_output line="8">error: disk slow</system_output>
+<system_output line="9">demo@faiserver:~$ </system_output>
+<user_input line="10">./back[Tab]{up.sh }/data[Enter]</user_input>
+<system_output line="11">Copying 9 folders to /mnt/backup
+photos: copied
+[8 more rows like the ones above]
+Checking the copies
+photos: ok
+[8 more rows like the ones above]</system_output>
+<system_output line="12">Delete the old copies? [y/N] </system_output>
+<user_input line="13">n[Enter]</user_input>
+<system_output line="14">Nothing was deleted.</system_output>
+<system_output line="15">demo@faiserver:~$ </system_output>
+<user_input line="16">git log[Enter]</user_input>
+<system_output line="17">commit 51c2 Fix the backup
+commit 07ab Add the backup
+[20 more rows that begin with "commit"]</system_output>
+<system_output line="18">lines 1-22</system_output>
+<user_input line="19">q</user_input>
+<system_output line="20">demo@faiserver:~$ </system_output>
+<user_input line="21">calc[Enter]</user_input>
 <system_output line="22">calc&gt; </system_output>
 <user_input line="23">qut</user_input>
 <user_input line="24">[Backspace]</user_input>
@@ -40,26 +52,30 @@ Stopped. 2 of 3 folders are copied.</system_output>
 <system_output line="26">demo@faiserver:~$ </system_output>
 
 ### CORRECT ANSWER FOR THIS EXAMPLE
-the shell waits: "demo@faiserver:~$" on line 1
-the person types a wrong command: "cat" on line 2
-the person deletes it: "[Backspace x3]" on line 3
-the person searches a log file for disk problems: "grep disk app.log" on line 4
-the program finds two lines: "error: disk full" on line 5
-the shell waits again: "demo@faiserver:~$" on line 7
-the person brings back the search and starts it again: "[Up]" on line 8
-the program finds one line: "error: disk slow" on line 9
-the shell waits again: "demo@faiserver:~$" on line 10
-the person starts a backup: "./back" on line 11
-the program copies folders: "Copying 3 folders to /mnt/backup" on line 12
-the person stops the program: "[Ctrl+C]" on line 15
-the program tells how far it came: "^C" on line 16
-the shell waits again: "demo@faiserver:~$" on line 17
-the person starts a calculator: "calc" on line 18
-the calculator waits: "calc&gt;" on line 19
-the person asks for a calculation: "3*4" on line 20
-the calculator answers: "12" on line 21
-the calculator waits again: "calc&gt;" on line 22
-the person begins to type quit, with an error: "qut" on line 23
-the person deletes the wrong key: "[Backspace]" on line 24
-the person finishes the word and leaves the calculator: "it" on line 25
-the shell waits again: "demo@faiserver:~$" on line 26
+bash: waits for a command: "demo@faiserver:~$" on line 1
+person: types a wrong command: "cat" on line 2
+person: deletes it: "[Backspace x3]" on line 3
+person: searches a log file for disk problems: "grep disk app.log" on line 4
+grep: finds two lines: "error: disk full" on line 5
+bash: waits again: "demo@faiserver:~$" on line 6
+person: brings back the search and starts it again: "[Up]" on line 7
+grep: finds one line: "error: disk slow" on line 8
+bash: waits again: "demo@faiserver:~$" on line 9
+person: starts a backup: "./back" on line 10
+backup.sh: copies the folders: "Copying 9 folders" on line 11
+backup.sh: checks the copies: "Checking the copies" on line 11
+backup.sh: asks whether to delete the old copies: "Delete the old copies?" on line 12
+person: says no: "n" on line 13
+backup.sh: confirms that it deleted nothing: "Nothing was deleted." on line 14
+bash: waits again: "demo@faiserver:~$" on line 15
+person: asks for the history of the project: "git log" on line 16
+less: shows the first page of the history: "commit 51c2" on line 17
+less: waits at the end of the page: "lines 1-22" on line 18
+person: closes the pager: "q" on line 19
+bash: waits again: "demo@faiserver:~$" on line 20
+person: starts a calculator: "calc" on line 21
+calc: waits for a calculation: "calc>" on line 22
+person: begins to type quit, with an error: "qut" on line 23
+person: deletes the wrong key: "[Backspace]" on line 24
+person: finishes the word and leaves the calculator: "it" on line 25
+bash: waits again: "demo@faiserver:~$" on line 26

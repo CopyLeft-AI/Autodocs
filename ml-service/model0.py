@@ -54,6 +54,8 @@ WINDOW_SIZE = 15
 class Chunk:
     ts: str
     text: str
+    # The program that Model 0 names where a segment begins, in the prompt style "conversation".
+    program: Optional[str] = None
 
 
 def get_timestamp(chunk_text: str) -> str:
@@ -339,6 +341,7 @@ async def stream_boundary_decisions(
     *,
     defer_long_retries: bool = False,
     limiter: Optional[RequestLimiter] = None,
+    program: Optional[str] = None,
 ) -> AsyncIterator[Tuple[int, Chunk, bool]]:
     """Yield (index, chunk, is_new_event) in chunk order as decisions arrive.
 
@@ -357,12 +360,13 @@ async def stream_boundary_decisions(
     without waiting for earlier, slower chunks to finish.
 
     With the prompt style "conversation" one request covers many chunks and the
-    requests follow each other; see conversation.py.
+    requests follow each other; see conversation.py. `program` is the one the
+    recording begins with, where it is known.
     """
     step = step or load_config().steps["boundaries"]
     if step.prompt_style == "conversation":
         async for decision in stream_split_decisions(
-            chunks, client, step, before_request, defer_long_retries=defer_long_retries, limiter=limiter,
+            chunks, client, step, before_request, defer_long_retries=defer_long_retries, limiter=limiter, program=program,
         ):
             yield decision
         return
@@ -438,17 +442,22 @@ async def find_new_event_timestamps(
     step: Optional[StepConfig] = None,
     *,
     defer_long_retries: bool = False,
+    program: Optional[str] = None,
+    programs: Optional[List[Optional[str]]] = None,
 ) -> List[str]:
+    """The timestamps where events begin; `programs` is filled with the program of each."""
     config = load_config()
     step = step or config.steps["boundaries"]
     all_chunks = extract_chunks(xml_content)
     collected_new_events: List[str] = []
     async for i, chunk, is_new in stream_boundary_decisions(
         all_chunks, client, boundary_concurrency(concurrency, step, config), step=step,
-        defer_long_retries=defer_long_retries,
+        defer_long_retries=defer_long_retries, program=program,
     ):
         if is_new:
             collected_new_events.append(chunk.ts)
+            if programs is not None:
+                programs.append(chunk.program)
         if progress_callback:
             await progress_callback(i + 1, len(all_chunks), len(collected_new_events))
     return collected_new_events

@@ -9,15 +9,15 @@ import re
 import sys
 import xml.dom.minidom
 import xml.etree.ElementTree as ET
+from typing import Optional
 
 from input_line import InputLine
+from screen import Screen
 
 # Colors, cursor movements, window titles and other codes for the terminal.
 CONTROL_CODE_RE = re.compile(
     r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[ -/]*[0-Z\\^-~]"
 )
-# The beginning of a code whose rest arrives with the next output.
-UNFINISHED_CODE_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]{0,1000}\x1b?|[ -/]*)$")
 # A terminal puts these around text that was pasted.
 PASTE_MARK_RE = re.compile(r"\x1b\[20[01]~")
 # What a terminal sends for keys that are no text.
@@ -77,14 +77,31 @@ def name_keys(content: str) -> str:
 def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool = False) -> ET.Element:
     """Parse asciinema .cast lines (JSON header + one JSON array per event).
 
-    `strip_controls` leaves out the codes a terminal never shows as text, and
-    gives special keys a name. Where a line was finished with Enter, `entered` is
+    `strip_controls` leaves out the codes a terminal never shows as text, gives
+    special keys a name, and keeps of all output between two keys only what stood
+    on the screen in the end (screen.py). Where a line was finished with Enter, `entered` is
     the text that the terminal showed in it. The default only loses their first character, as the trained Model 0 expects.
     There is one element per event either way.
     """
     root = None
-    unfinished = ""
     input_line, last_key = InputLine(), None
+    typed = ""  # Since the last Enter, to recognise its echo.
+    unfinished = ""
+    output: list[tuple[ET.Element, str, float]] = []  # Since the last key.
+
+    def draw() -> None:
+        """Give the output since the last key the text that stood on the screen in the end."""
+        if not output:
+            return
+        nonlocal unfinished
+        screen = Screen(typed, unfinished)
+        for piece, (_, text, time) in enumerate(output):
+            screen.write(piece, text, time)
+        for (element, _, _), text in zip(output, screen.texts(len(output))):
+            element.text = remove_invalid_xml_chars(text)
+        unfinished = screen.unfinished
+        output.clear()
+
     header_parsed = False
 
     for line in lines:
@@ -130,7 +147,11 @@ def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool
         if event_type == "i":
             elem = ET.SubElement(root, "user_input")
             if strip_controls:
+                draw()
+                if last_key is None or (last_key.text or "").endswith(("\n", "\r")):
+                    typed = ""
                 input_line.key(content)
+                typed += SPECIAL_KEY_RE.sub("", PASTE_MARK_RE.sub("", content))
                 last_key = elem
                 content = name_keys(PASTE_MARK_RE.sub("", content))
         elif event_type == "o":
@@ -139,10 +160,7 @@ def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool
                 entered = input_line.output(content)
                 if entered and last_key is not None:
                     last_key.set("entered", remove_invalid_xml_chars(entered))
-                content = CONTROL_CODE_RE.sub("", unfinished + content)
-                rest = UNFINISHED_CODE_RE.search(content)
-                unfinished = rest.group() if rest else ""
-                content = content[: len(content) - len(unfinished)]
+                output.append((elem, content, float(timestamp)))
         else:
             continue
 
@@ -151,8 +169,59 @@ def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool
 
     if root is None:
         raise ValueError("Empty or headerless recording")
+    draw()
 
     return root
+
+
+def started_program(cast_text: str) -> Optional[str]:
+    """The program a recording begins with, from its header: `command`, or the SHELL."""
+    try:
+        header = json.loads(cast_text.lstrip().split("\n", 1)[0])
+        environment = header.get("env") or {}
+        words = str(header.get("command") or environment.get("SHELL") or "").split()
+    except (AttributeError, ValueError):
+        return None
+    return words[0].rpartition("/")[2] or None if words else None
+
+
+def separate_last_rows(cast_text: str) -> str:
+    """Give the row in which a program waits an output of its own.
+
+    A question such as "Continue? [Y/n]" often arrives together with the rows
+    before it. Nothing is added or lost: such an output becomes two, the second
+    one a millionth of a second later.
+    """
+    lines = cast_text.splitlines()
+    result, block = lines[:1], []
+
+    def close() -> None:
+        for index in reversed(range(len(block))):
+            time, text = block[index][1] or (0, "")
+            head, newline, tail = text.rpartition("\n")
+            if not newline:
+                continue
+            if CONTROL_CODE_RE.sub("", tail).strip() and CONTROL_CODE_RE.sub("", head).strip():
+                block[index:index + 1] = [
+                    (json.dumps([time, "o", head + newline]), None),
+                    (json.dumps([round(time + 0.000001, 6), "o", tail]), None),
+                ]
+            break
+        result.extend(line for line, _ in block)
+        block.clear()
+
+    for line in lines[1:]:
+        try:
+            event = json.loads(line)
+            time, kind, text = event[0], event[1], event[2]
+        except (ValueError, IndexError, KeyError, TypeError):
+            block.append((line, None))
+            continue
+        if kind == "i":
+            close()
+        block.append((line, (time, text) if kind == "o" and len(event) == 3 else None))
+    close()
+    return "\n".join(result)
 
 
 def prettify_xml(elem: ET.Element) -> str:

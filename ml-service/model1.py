@@ -7,6 +7,7 @@ authoritative, self-contained Model 1 implementation. The in-process
 serving stock `gpt-oss:20b` (no fine-tuning, matches the notebook's
 default MODEL_ID). Prompt text and few-shot block are copied verbatim.
 """
+import html
 import json
 import os
 import re
@@ -20,7 +21,7 @@ from cloudtemple import chat_completion
 from llamacpp_chat import AnswerTooLong, chat_completion as llama_chat_completion
 from inference_retry import InferenceTarget, inference_target
 from inference_retry import IncompleteInferenceResponse, run_inference, subject
-from conversation import LABEL_TOKENS, TYPED_CHARS, build_label_prompt, entered_line, finishes_input, input_line, shorten, typed_text
+from conversation import LABEL_TOKENS, TYPED_CHARS, UNKNOWN, build_label_prompt, entered_line, finishes_input, input_line, shorten, typed_text
 from reading import as_xml, event_lines
 from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from config import StepConfig, load_config
@@ -156,6 +157,8 @@ class Event:
     summary_xml: Optional[str] = None
     # What the model reads instead of `xml`: the same lines without control codes.
     prompt_xml: Optional[str] = None
+    # The program that speaks here, or that the person talks to, as Model 0 named it.
+    program: Optional[str] = None
 
 
 def load_events(xml_path: str) -> List[Event]:
@@ -207,6 +210,20 @@ def input_before(events: Sequence[Event], idx: int) -> str:
     return "".join(event.prompt_xml or event.xml for event in events[input_start(events, idx):idx])
 
 
+def screen_before(events: Sequence[Event], idx: int) -> str:
+    """The last rows that a program showed directly before the person began this input."""
+    first = input_start(events, idx)
+    if first == 0 or "<user_input" not in (events[idx].prompt_xml or events[idx].xml):
+        return ""
+    shown = [
+        " ".join(row.split())
+        for event in events[max(0, first - 2):first]
+        for line in event_lines(event.prompt_xml or event.xml) if not line.person
+        for row in line.text.splitlines() if row.strip()
+    ]
+    return "\n".join(shorten(row, 120) for row in shown[-3:])
+
+
 def make_flush_package(events: List[Event], upto_idx: int, K: int = 1, neighbor_budget_tokens: int = 0) -> Dict:
     """Targets plus a sliding window of earlier annotations.
 
@@ -234,6 +251,8 @@ def make_flush_package(events: List[Event], upto_idx: int, K: int = 1, neighbor_
         "target_events": target_events,
         "currDepth": compute_curr_depth_upto(events, target_idxs[0]),
         "stillOpen": still_open(events, target_idxs[0]),
+        "program": events[target_idxs[0]].program if target_events else None,
+        "screenBefore": screen_before(events, target_idxs[0]) if target_events and events[target_idxs[0]].prompt_xml else "",
         "inputBefore": input_before(events, target_idxs[0]) if target_events else "",
     }
 
@@ -273,6 +292,10 @@ def build_inputs(pkg: dict, depth_in_words: bool = False) -> str:
         f"<still_open>{pkg['stillOpen']}</still_open>" if depth_in_words
         else f"<curr_depth>{pkg.get('currDepth', 0)}</curr_depth>"
     )
+    if depth_in_words and pkg.get("program") not in (None, UNKNOWN):
+        depth += f"\n  <program>{pkg['program']}</program>"
+    if depth_in_words and pkg.get("screenBefore"):
+        depth += f"\n  <screen_before>{html.escape(pkg['screenBefore'], quote=False)}</screen_before>"
     typed = typed_text(pkg["target_events"][0]) if depth_in_words else None
     # With keys such as Up or Tab only the terminal knows the line.
     entered = entered_line(pkg["target_events"][0]) if depth_in_words else None
