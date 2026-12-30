@@ -103,6 +103,10 @@ export function parseCast(text: string): ParseResult {
 export function toVersion2(recording: Recording): string {
   const header: Record<string, unknown> = { version: 2, width: recording.columns, height: recording.rows };
   if (typeof recording.header.timestamp === 'number') header.timestamp = recording.header.timestamp;
+  // Model 0 is told which program runs at the beginning. Nothing else of the environment is passed on.
+  if (typeof recording.header.command === 'string') header.command = recording.header.command.trim().split(/\s+/)[0];
+  const shell = asRecord(recording.header.env)?.SHELL;
+  if (typeof shell === 'string') header.env = { SHELL: shell };
   const lines = recording.events.map((event) => JSON.stringify([event.timeMs / 1000, event.code, event.data]));
   return `${[JSON.stringify(header), ...lines].join('\n')}\n`;
 }

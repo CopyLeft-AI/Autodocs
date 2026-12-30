@@ -39,22 +39,41 @@ export interface GoalBox {
   row: number;
   steps: number;
   errors: number;
+  /** How many smaller goals lie directly inside, and whether they are shown. */
+  inside: number;
+  isOpen: boolean;
 }
 
-/** The branches as boxes, smaller ones to the right of the one they belong to; and how many steps are in none. */
-export function goalMap(tree: TreeNode[]): { boxes: GoalBox[]; columns: number; rows: number; loose: number } {
+/** Whether the person only typed here: an input with corrections is a branch, but no goal. */
+const isOnlyInput = (node: TreeNode, keyTimes: number[]): boolean =>
+  node.children.length > 0 ? node.children.every((child) => isOnlyInput(child, keyTimes)) : actorOf(keyTimes, node.annotation) === 'person';
+
+/**
+ * The branches as boxes, smaller ones to the right of the one they belong to; and how many steps are in none.
+ * `isOpen` says whether the smaller goals inside a goal are shown.
+ */
+export function goalMap(tree: TreeNode[], keyTimes: number[] = [], isOpen: (id: string) => boolean = () => true) {
+  const goalsIn = (nodes: TreeNode[]) => nodes.filter((node) => node.children.length > 0 && !isOnlyInput(node, keyTimes));
   const boxes: GoalBox[] = [];
   let rows = 0;
   const place = (node: TreeNode, column: number, parentId: string | null): number => {
-    const box: GoalBox = { annotation: node.annotation, parentId, column, row: 0, steps: countLeaves(node), errors: countErrors(node) };
+    const inside = goalsIn(node.children);
+    const { annotation } = node;
+    const box: GoalBox = {
+      annotation, parentId, column, row: 0, steps: countLeaves(node), errors: countErrors(node),
+      inside: inside.length, isOpen: inside.length > 0 && isOpen(annotation.id),
+    };
     boxes.push(box);
-    const inside = node.children.filter((child) => child.children.length > 0).map((child) => place(child, column + 1, node.annotation.id));
-    box.row = inside.length > 0 ? (inside[0] + inside.at(-1)!) / 2 : rows++;
+    const placed = box.isOpen ? inside.map((child) => place(child, column + 1, annotation.id)) : [];
+    box.row = placed.length > 0 ? (placed[0] + placed.at(-1)!) / 2 : rows++;
     return box.row;
   };
-  const branches = tree.filter((node) => node.children.length > 0);
-  for (const node of branches) place(node, 0, null);
-  return { boxes, rows, columns: Math.max(0, ...boxes.map((box) => box.column + 1)), loose: tree.length - branches.length };
+  for (const node of goalsIn(tree)) place(node, 0, null);
+  return {
+    boxes, rows,
+    columns: Math.max(0, ...boxes.map((box) => box.column + 1)),
+    loose: tree.filter((node) => node.children.length === 0).length,
+  };
 }
 
 export interface ToolSteps {

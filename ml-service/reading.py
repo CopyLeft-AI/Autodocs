@@ -28,6 +28,9 @@ _REPEATED_KEY = re.compile(r"\[([^\[\]]+)\](?:\[\1\])+")
 _TYPING = "typing"
 # After these a program at most draws the same input line again.
 _EDITING = {"[Backspace]", "[Delete]", "[Left]", "[Right]", "[Home]", "[End]"}
+# What the terminal itself shows for a special key when no program reads it, for example ^C or ^[[A.
+_RAW_KEYS = re.compile(r"(?:\^\[[\[O][\d;]*[A-Za-z~]|\^[A-Z\\\]^_])+")
+_UNREAD = re.compile(r"(?:\[\w+\])+(?:\{" + _RAW_KEYS.pattern + r"\})?")
 
 
 @dataclass
@@ -97,6 +100,19 @@ def _is_echo(keys: str, shown: str) -> bool:
     return seen == typed or pasted or ("\n" not in shown and keys in shown)
 
 
+def _join_unread(lines: Sequence[Line]) -> List[Line]:
+    """Special keys that no program reads do nothing: neighbours are one line, whatever the keys."""
+    result: List[Line] = []
+    for line in lines:
+        before = result[-1] if result else None
+        if before and before.person and line.person and before.text.endswith("}") and all(_UNREAD.fullmatch(one.text) for one in (before, line)):
+            keys, _, shown = before.text.partition("{")
+            before.text = f"{keys}{line.text.partition('{')[0]}{{{shown}"
+        else:
+            result.append(line)
+    return result
+
+
 def _output_lines(texts: Sequence[str], first: int) -> List[Line]:
     """One line for what a program shows, and one for the row in which it then waits."""
     result = [Line(first, False, "")]
@@ -153,10 +169,20 @@ def read_lines(elements: Sequence[str]) -> List[Line]:
                     if _is_echo(pressed, shown) and "".join(texts[place + 1:]).strip():
                         texts[place] = ""
                     break
-        shown = "".join(texts)
         special = pressed is not None and bool(KEY_NAME_RE.search(pressed))
+        if special and (raw := _RAW_KEYS.match("".join(texts).lstrip())):
+            # The sign for the key is no output. It can stand directly before one.
+            rest = "".join(texts).lstrip()[raw.end():]
+            if rest.strip() or raw[0] == "^C":
+                place = next(i for i, shown in enumerate(texts) if shown.strip())
+                texts[place] = texts[place].replace(raw[0], "", 1)
+        shown = "".join(texts)
         if pressed is not None and _is_echo(pressed, shown):
             pass
+        elif special and shown.strip() in {line.text.strip() for line in lines if not line.person}:
+            # The prompt again: the key ended a program, for example an editor.
+            lines.extend(_output_lines(texts, first))
+            action = None
         elif special and "\n" not in shown and _EDITING.issuperset(KEY_NAME_RE.findall(pressed)):
             pass
         elif special and "\n" not in shown:
@@ -166,6 +192,7 @@ def read_lines(elements: Sequence[str]) -> List[Line]:
             lines.extend(_output_lines(texts, first))
             action = None
         pressed = None
+    lines = _join_unread(lines)
     for line in lines:
         if line.person:
             line.text = _REPEATED_KEY.sub(lambda keys: f"[{keys[1]} x{len(keys[0]) // (len(keys[1]) + 2)}]", line.text)

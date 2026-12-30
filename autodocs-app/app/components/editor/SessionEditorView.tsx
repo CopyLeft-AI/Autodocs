@@ -359,7 +359,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
                 ? <EventGraph key={layerId} annotations={layerAnnotations} events={recording?.events ?? []} selectedId={selectedId} onSelect={jumpToLastItem} />
                 : view === 'tools'
                 ? <StepsPerTool key={layerId} annotations={layerAnnotations} selectedId={selectedId} onSelect={jumpToLastItem} />
-                : <GoalMap annotations={layerAnnotations} selectedId={selectedId} onSelect={jumpToLastItem} />}
+                : <GoalMap key={layerId} annotations={layerAnnotations} events={recording?.events ?? []} selectedId={selectedId} onSelect={jumpToLastItem} />}
             </div>
           ) : recording
             ? <TerminalView recording={recording} timeMs={timeMs} focus={focus} hideMuted={hideMuted} />

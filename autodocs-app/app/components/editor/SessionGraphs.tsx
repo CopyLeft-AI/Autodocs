@@ -1,6 +1,6 @@
 "use client";
 
-import { IconChevronRight } from '@tabler/icons-react';
+import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Annotation } from '@/app/lib/annotations/types';
 import { actorOf, findNode, goalMap, keyTimesOf, snake } from '@/app/lib/editor/graph';
@@ -19,7 +19,9 @@ const KINDS = {
 };
 
 const NODE = { width: 184, height: 76, gapX: 36, gapY: 34 };
-const BOX = { width: 240, height: 54, gapX: 40, gapY: 12 };
+const BOX = { width: 280, height: 64, gapX: 36, gapY: 12 };
+// More boxes than this are no overview: then only the main goals are open at first.
+const CALM = 12;
 
 interface GraphProps {
   annotations: Annotation[];
@@ -120,8 +122,16 @@ function Legend({ kinds }: { kinds: (keyof typeof KINDS)[] }) {
 }
 
 /** The branches as a map: what was the goal, and which smaller goals were part of it. */
-export function GoalMap({ annotations, selectedId, onSelect }: GraphProps) {
-  const { boxes, columns, rows, loose } = useMemo(() => goalMap(buildTree(annotations)), [annotations]);
+export function GoalMap({ annotations, events, selectedId, onSelect }: GraphProps & { events: CastEvent[] }) {
+  const tree = useMemo(() => buildTree(annotations), [annotations]);
+  const keyTimes = useMemo(() => keyTimesOf(events), [events]);
+  const all = useMemo(() => goalMap(tree, keyTimes), [tree, keyTimes]);
+  // What the reader opened or closed; everything else follows the number of boxes.
+  const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const openAtFirst = all.boxes.length <= CALM;
+  const { boxes, columns, rows, loose } = useMemo(
+    () => goalMap(tree, keyTimes, (id) => chosen.get(id) ?? openAtFirst), [tree, keyTimes, chosen, openAtFirst]);
+  const holders = all.boxes.filter((box) => box.inside > 0);
   if (boxes.length === 0) {
     return <p className="text-sm text-muted-foreground">This timeline has no branches yet. A new analysis makes them, or you: set A and E around several annotations, then press C.</p>;
   }
@@ -132,6 +142,14 @@ export function GoalMap({ annotations, selectedId, onSelect }: GraphProps) {
   const byId = new Map(boxes.map((box) => [box.annotation.id, box]));
   return (
     <div className="space-y-3">
+      {holders.length > 0 && (
+        <div className="flex items-center gap-3 text-xs">
+          <span className="text-muted-foreground">{boxes.length} of {all.boxes.length} goals shown</span>
+          {[['Open all', true], ['Only main goals', false]].map(([label, open]) => (
+            <button key={String(label)} type="button" onClick={() => setChosen(new Map(holders.map((box) => [box.annotation.id, Boolean(open)])))} className="text-primary hover:underline">{label}</button>
+          ))}
+        </div>
+      )}
       <div className="relative" style={{ width, height }}>
         <svg width={width} height={height} className="absolute inset-0 text-muted-foreground" aria-hidden="true">
           {boxes.map((box) => {
@@ -144,21 +162,27 @@ export function GoalMap({ annotations, selectedId, onSelect }: GraphProps) {
           })}
         </svg>
         <ol>
-          {boxes.map(({ annotation, column, row, steps: count, errors }) => {
+          {boxes.map(({ annotation, column, row, steps: count, errors, inside, isOpen }) => {
             const isSelected = annotation.id === selectedId;
+            const name = annotation.text || 'No text yet';
+            const toggleLabel = isOpen ? `Close "${name}"` : `Show ${inside} smaller ${inside === 1 ? 'goal' : 'goals'} in "${name}"`;
             return (
-              <li key={annotation.id} className="absolute" style={{ left: left(column), top: top(row), width: BOX.width, height: BOX.height }}>
-                <button type="button" onClick={() => onSelect(annotation)} aria-current={isSelected} title={annotation.text}
-                  className={`h-full w-full rounded-lg border px-2.5 text-left hover:border-primary ${KINDS.branch.className} ${isSelected ? 'ring-2 ring-primary' : ''}`}>
-                  <span className="block truncate text-sm font-medium">{annotation.text || 'No text yet'}</span>
+              <li key={annotation.id} className={`absolute flex overflow-hidden rounded-lg border ${KINDS.branch.className} ${isSelected ? 'ring-2 ring-primary' : ''}`} style={{ left: left(column), top: top(row), width: BOX.width, height: BOX.height }}>
+                <button type="button" onClick={() => onSelect(annotation)} aria-current={isSelected} title={annotation.text} className="flex min-w-0 flex-1 flex-col justify-center px-2.5 text-left hover:bg-accent/60">
+                  <span className="line-clamp-2 text-sm font-medium leading-tight">{name}</span>
                   <span className="block text-[11px] text-muted-foreground">{steps(count)}, {formatTime(annotation.endMs - annotation.startMs, true)} <ErrorCount count={errors} /></span>
                 </button>
+                {inside > 0 && (
+                  <button type="button" onClick={() => setChosen(new Map(chosen).set(annotation.id, !isOpen))} aria-expanded={isOpen} aria-label={toggleLabel} title={toggleLabel} className="flex w-9 shrink-0 items-center justify-center border-l border-inherit text-xs hover:bg-accent/60">
+                    {isOpen ? <IconChevronLeft size={15} /> : <>{inside}<IconChevronRight size={15} /></>}
+                  </button>
+                )}
               </li>
             );
           })}
         </ol>
       </div>
-      {loose > 0 && <p className="text-xs text-muted-foreground">{steps(loose)} outside every branch.</p>}
+      {loose > 0 && <p className="text-xs text-muted-foreground">{steps(loose)} outside every goal, for example waiting for the next command.</p>}
     </div>
   );
 }

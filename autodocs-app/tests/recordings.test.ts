@@ -50,6 +50,13 @@ describe('reading recordings', () => {
     expect(converted.header.librecode_annotations).toBeUndefined();
   });
 
+  test('conversion to version 2 keeps the program that the recording begins with, and nothing else of the environment', () => {
+    const convert = (header: object) => parse(toVersion2(parse(lines(header, [1, 'o', 'a'])))).header;
+    expect(convert({ version: 2, env: { SHELL: '/bin/bash', TERM: 'xterm', TOKEN: 'x' } }).env).toEqual({ SHELL: '/bin/bash' });
+    expect(convert({ version: 3, command: '/usr/bin/python3 -q secret.py' }).command).toBe('/usr/bin/python3');
+    expect(convert({ version: 2, env: 5 }).env).toBeUndefined();
+  });
+
   test('titles drop recording extensions and keep unusual characters', () => {
     expect(titleFromFileName('session.annotated.cast')).toBe('session');
     expect(titleFromFileName('.cast')).toBe('recording');

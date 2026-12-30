@@ -207,6 +207,10 @@ async def stream_split_decisions(
     limiter = limiter or RequestLimiter(1)
     lines = read_lines([chunk.text for chunk in chunks])
     total = len(lines)
+    # The row with which the recording begins comes from the program that it begins with.
+    # When the same row stands there again, the same program waits again.
+    home = lines[0].text.strip() if program and lines and not lines[0].person else ""
+    known = {line.start: program for line in lines if home and not line.person and line.text.strip() == home}
 
     async def ask(first: int, end: int, program: Optional[str]) -> Tuple[int, List[Start]]:
         """Segment starts from `first`, and the end of the part they are for."""
@@ -269,7 +273,7 @@ async def stream_split_decisions(
             end = last
         kept = [start for start in starts if start.line < end]
         named = {start.element for start in kept if start.element > lines[first].start}
-        speakers = {start.element: start.program for start in kept}
+        speakers = {**{start.element: start.program for start in kept}, **known}
         until = lines[end].start if end < total else len(chunks)
         for i in range(done, until):
             new = begins if i == done else i in named

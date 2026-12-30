@@ -37,6 +37,8 @@ from fastapi.responses import StreamingResponse
 app = FastAPI(title="autodocs-dummy-inference")
 SPLIT_TASK = "### YOUR TASK: SPLIT THE RECORDING"
 GROUP_TASK = "### YOUR TASK: GROUP THE STEPS"
+GOALS_TASK = "### YOUR TASK: FIND THE GOALS"
+COMMAND_TASK = "### YOUR TASK: NAME THE WHOLE COMMAND"
 MARKS_TASK = "### YOUR TASK: FIND THE ERRORS"
 stats = {"requests": 0, "inFlight": 0, "maxInFlight": 0, "model0": 0, "model1": 0, "models": {}, "lastAuthorization": None}
 
@@ -111,15 +113,18 @@ def list_answer(prompt: str) -> str:
 
 
 def asks_for_list(prompt: str) -> bool:
-    return GROUP_TASK in prompt or MARKS_TASK in prompt
+    return any(task in prompt for task in (GROUP_TASK, GOALS_TASK, COMMAND_TASK, MARKS_TASK))
 
 
 def group_answer(prompt: str) -> str:
-    """Branches: three steps each, until few are left."""
+    """Branches: a goal for every three steps, and smaller groups only where the list is long."""
     numbers = [int(n) for n in re.findall(r"^(\d+)\. ", prompt.rpartition("### STEPS, number ")[2], re.M)]
-    if len(numbers) <= 3:
+    if COMMAND_TASK in prompt:
+        return f"Dummy command: {numbers[0]} to {numbers[-1]}\nDummy part: {numbers[1]} to {numbers[2]}"
+    if GOALS_TASK not in prompt and len(numbers) <= 3:
         return "none"
-    return "\n".join(f"Dummy branch {a} to {a + 2}: {a} to {a + 2}" for a in numbers[:-2:3])
+    parts = [numbers[i:i + 3] for i in range(0, len(numbers), 3)]
+    return "\n".join(f"Dummy goal {part[0]}: {part[0]} to {part[-1]}" for part in parts)
 
 
 def streamed(text: str) -> StreamingResponse:

@@ -37,6 +37,20 @@ describe('session graphs', () => {
     expect(boxes.map((box) => [box.annotation.id, box.parentId, box.column, box.row, box.steps])).toEqual([
       ['all', null, 0, 0.5, 5], ['check', 'all', 1, 0, 3], ['ip addr', 'check', 2, 0, 2], ['repair', 'all', 1, 1, 2]]);
     expect([columns, rows, loose]).toEqual([3, 2, 1]);
+    expect(boxes.map((box) => [box.inside, box.isOpen])).toEqual([[2, true], [1, true], [0, false], [0, false]]);
     expect(goalMap([])).toEqual({ boxes: [], columns: 0, rows: 0, loose: 0 });
+  });
+
+  test('show smaller goals only when they are opened', () => {
+    const { boxes, rows, columns } = goalMap(tree, [], (id) => id === 'all');
+    expect(boxes.map((box) => [box.annotation.id, box.row, box.inside, box.isOpen])).toEqual([
+      ['all', 0.5, 2, true], ['check', 0, 1, false], ['repair', 1, 0, false]]);
+    expect([rows, columns]).toEqual([2, 2]);
+  });
+
+  test('an input that was typed with corrections is no goal', () => {
+    const { boxes, loose } = goalMap(tree, [12, 22, 42]);
+    expect(boxes.map((box) => box.annotation.id)).toEqual(['all', 'check', 'repair']);
+    expect([boxes[1].inside, loose]).toEqual([0, 1]);
   });
 });

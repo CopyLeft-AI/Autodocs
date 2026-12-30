@@ -44,6 +44,10 @@ def grouped(prompt):
     return "group - " in prompt.rpartition("### STEPS, number ")[2]
 
 
+def grouping(on_request=None):
+    return branches._Grouping(None, STEP, 100, None, on_request, False)
+
+
 def find(steps, answer, monkeypatch, **changes):
     asked = []
 
@@ -57,7 +61,7 @@ def find(steps, answer, monkeypatch, **changes):
     monkeypatch.setattr(branches, "complete", fake)
 
     async def run():
-        return [b async for b in branches.find_groups(steps, None, STEP, first_index=100, **changes)]
+        return [b async for b in branches.find_groups(steps, grouping(**changes))]
 
     return asyncio.run(run()), asked
 
@@ -78,7 +82,7 @@ def test_an_input_with_corrections_is_a_branch_and_one_step_of_the_list(monkeypa
 
     async def fake(client, prompt, step, **_):
         asked.append(prompt)
-        return "Check the network: 102 to 103" if len(asked) == 1 else "none"
+        return "Check the network: 101 to 101" if len(asked) == 1 else "none"
 
     monkeypatch.setattr(branches, "annotate_one", label)
     monkeypatch.setattr(branches, "complete", fake)
@@ -88,12 +92,14 @@ def test_an_input_with_corrections_is_a_branch_and_one_step_of_the_list(monkeypa
 
     found = asyncio.run(run())
     assert [(b.first, b.last, b.summary, b.idx) for b in found] == [
-        (1, 3, "Input 1", 10), (7, 9, "Input 2", 11), (1, 4, "Check the network", 12)]
+        (1, 3, "Input 1", 10), (7, 9, "Input 2", 11), (1, 4, "Check the network", 12),
+        # The model named no goal for this command.
+        (6, 9, "Label 6", 13)]
     # Its label is made like every other one: from what came before, and the whole input.
     assert seen == [(2, 10, 10), (8, 11, 3)]
-    assert '102. person "ip addr[Enter]" - Input 1\n103. program "1: lo: <UP>" - Label 4\n' in asked[0]
-    # Where the text is not certain, the keys are shown.
-    assert '106. person "[Up]{ls}[Backspace][Enter]" - Input 2' in asked[0]
+    assert '101. person "ip addr[Enter]" - Input 1. Then: Label 4\n102. person "ls[Enter]" - Label 6. Then: Input 2\n' in asked[0]
+    # The prompt that waits is in no step.
+    assert "Label 0" not in asked[0] and "Label 5" not in asked[0]
 
 
 def test_smaller_groups_are_looked_for_inside_a_big_one(monkeypatch):
@@ -103,9 +109,7 @@ def test_smaller_groups_are_looked_for_inside_a_big_one(monkeypatch):
         if within is None:
             return "none" if grouped(prompt) else "Check the network: 101 to 104\nSet up the wifi: 106 to 111"
         return {
-            "Check the network": 'Check the network: 101 to 104\nEnter "ip addr": 102 to 103',
             "Set up the wifi": "Add the connection: 101 to 104\nTurn it on: 105 to 106",
-            "Add the connection": 'Enter "add": 101 to 102',
         }[within[1]]
 
     purposes = []
@@ -115,11 +119,10 @@ def test_smaller_groups_are_looked_for_inside_a_big_one(monkeypatch):
 
     found, asked = find(leaves(12), answer, monkeypatch, on_request=on_request)
     assert [(b.first, b.last, b.summary) for b in found] == [
-        (0, 3, "Check the network"), (5, 10, "Set up the wifi"),
-        (1, 2, 'Enter "ip addr"'), (5, 8, "Add the connection"), (9, 10, "Turn it on"), (5, 6, 'Enter "add"')]
-    assert "101. program \"text 5\"" in asked[3][0], "Only the steps of the group are listed"
-    # Two steps cannot hold a smaller group, so nobody asks.
-    assert len(asked) == 5 and purposes[2] == 'Looking for smaller groups inside "Check the network"'
+        (0, 3, "Check the network"), (5, 10, "Set up the wifi"), (5, 8, "Add the connection"), (9, 10, "Turn it on")]
+    assert "101. program \"text 5\"" in asked[1][0], "Only the steps of the group are listed"
+    # Four steps are easy to read, so nobody asks what is inside.
+    assert len(asked) == 2 and purposes[1] == 'Looking for smaller groups inside "Set up the wifi"'
 
 
 def test_a_model_that_never_stops_looking_inside_is_stopped(monkeypatch):
@@ -214,7 +217,8 @@ def test_long_texts_are_cut_and_repeated_keys_counted():
 
 
 @pytest.mark.parametrize("name, expected", [
-    ("branches", [[(1, 2), (4, 8)], [(1, 3)]]),
+    ("branches", [[(0, 0), (1, 5), (6, 6)], [(0, 2)]]),
+    ("command", [[(0, 5)], [(0, 3)]]),
     ("inside", [[(0, 1), (3, 4)], [(1, 2), (3, 4)], []]),
 ])
 def test_the_examples_in_the_prompts_are_read_as_written(name, expected):
@@ -223,7 +227,7 @@ def test_the_examples_in_the_prompts_are_read_as_written(name, expected):
     for steps, answer in examples:
         count = len(re.findall(r"^\d+\. ", steps, re.M))
         moved = re.sub(r"(\d+) to (\d+)$", lambda m: f"{int(m[1]) + 100} to {int(m[2]) + 100}", answer, flags=re.M)
-        groups.append([(a, b) for a, b, _ in branches.read_groups(moved, count)])
+        groups.append([(a, b) for a, b, _ in branches.read_groups(moved, count, shortest=1)])
     assert groups == expected
 
 
@@ -241,6 +245,73 @@ def test_an_input_that_was_never_finished_is_no_branch_by_itself():
     parts = [["l"], ["[Backspace]"], ["l", "s"], ["[Ctrl+C]"]]
     events = [branches.Event(n, event(*[("i", key) for key in part]), 0, "x") for n, part in enumerate(parts)]
     assert branches.corrected_inputs(events) == []
+
+
+def session(*rows):
+    """Events for rows such as "bash|$ |Label": a program with what it shows, or "|keys|Label" for the person."""
+    events = []
+    for n, row in enumerate(rows):
+        program, text, label = row.split("|")
+        text = text.replace("\\n", "\n")
+        parts = [("o", text)] if program else [("i", key) for key in re.findall(r"\[\w+\]|.", text, re.S)]
+        events.append(branches.Event(n, event(*parts), 0, label, program=program or "bash"))
+    return events
+
+
+UPGRADE = session(
+    "bash|box:~# |Wait", "|apt update\n|Update the lists", "apt|Hit:1\nAll read.\n|Show the lists", "bash|box:~# |Wait",
+    "|apt upgrade\n|Start the upgrade", "apt|217 packages\n|Show the plan", "apt|Continue? [y/N] |Ask", "|y\n|Agree",
+    "apt|Get:1\\nGet:2\\n|Show the download", "apt|Setting up\nError: no space\n|Show an error", "bash|box:/tmp# |Wait", "|true\n|Do nothing", "bash|box:~# |Wait")
+
+
+def test_a_command_goes_from_one_prompt_to_the_next():
+    from commands import commands, prompts
+    # A question of apt is no prompt. A prompt in another folder is one.
+    assert prompts(UPGRADE) == [0, 3, 10, 12]
+    assert commands(UPGRADE) == [(1, 2), (4, 9), (11, 11)]
+    # Nobody knows the programs, then the same row counts.
+    for one in (unnamed := session(*["?|$ |Wait", "|ls\n|List", "?|a\nb\n|Show", "?|$ |Wait", "|x\n|Run", "?|> |Ask", "|q\n|Quit"])):
+        one.program = "unknown"
+    assert commands(unnamed) == [(1, 2), (4, 6)]
+    assert commands(session("|ls\n|List", "ls|a\n|Show")) == []
+    # What stands on the screen before the first prompt is no command, but it is not lost.
+    assert commands(session("motd|Welcome\nto box\n|Greet", "bash|$ |Wait", "|ls\n|List")) == [(0, 0), (2, 2)]
+
+
+def test_no_branch_begins_or_ends_with_a_prompt_that_waits(monkeypatch):
+    asked = []
+
+    async def fake(client, prompt, step, **_):
+        asked.append(prompt)
+        if "### THE COMMAND\n" in prompt.rpartition("### EXAMPLE")[2] and "THE COMMAND\nperson \"apt upgrade" in prompt:
+            return "Upgrade until the disk is full: 101 to 106\nAgree to continue: 103 to 104"
+        return "Upgrade all packages: 101 to 103"
+
+    monkeypatch.setattr(branches, "complete", fake)
+
+    async def run():
+        return [b async for b in branches.find_branches(UPGRADE, None, STEP)]
+
+    found = asyncio.run(run())
+    assert [(b.first, b.last, b.summary, b.idx) for b in found] == [
+        (1, 11, "Upgrade all packages", 13), (4, 9, "Upgrade until the disk is full", 14), (6, 7, "Agree to continue", 14)]
+    assert '102. person "apt upgrade[Enter]" - Start the upgrade. Then: Show the plan; Ask; [1 more]; Show the download; Show an error\n103. person "true[Enter]" - Do nothing' in asked[0]
+
+
+def test_a_goal_that_is_one_command_is_one_branch(monkeypatch):
+    async def fake(client, prompt, step, **_):
+        if "THE COMMAND\nperson \"apt" in prompt:
+            return "Upgrade the packages of the system: 101 to 106\nAgree to continue: 103 to 104"
+        return "Read the lists: 101 to 101\nUpgrade: 102 to 102\nNothing: 103 to 103"
+
+    monkeypatch.setattr(branches, "complete", fake)
+
+    async def run():
+        return [b async for b in branches.find_branches(UPGRADE, None, STEP)]
+
+    # "true" is a single leaf, which needs no branch.
+    assert [(b.first, b.last, b.summary) for b in asyncio.run(run())] == [
+        (1, 2, "Read the lists"), (4, 9, "Upgrade"), (6, 7, "Agree to continue")]
 
 
 def run_job(tmp_path, monkeypatch, group_response):
