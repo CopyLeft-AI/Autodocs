@@ -611,3 +611,11 @@ def test_the_row_at_the_beginning_always_comes_from_the_program_at_the_beginning
 
     assert set(asyncio.run(named("bash"))) == {"bash"} and len(home) > 2
     assert set(asyncio.run(named(None))) == {"faiserver"}
+
+
+def test_the_prompt_after_an_interrupted_command_begins_after_the_sign_for_the_key():
+    lines = reading.read_lines([
+        "<system_output>box:~# </system_output>", "<user_input>apt update\n</user_input>", "<system_output>0% [Working]</system_output>",
+        "<user_input>[Ctrl+C]</user_input>", "<system_output>^C\n</system_output>", "<system_output>box:~# </system_output>"])
+    assert [(line.start, line.text) for line in lines] == [
+        (0, "box:~# "), (1, "apt update[Enter]"), (2, "0% [Working]"), (3, "[Ctrl+C]"), (5, "box:~# ")]
