@@ -92,7 +92,7 @@ export function EventGraph({ annotations, events, selectedId, onSelect }: GraphP
               return (
                 <li key={annotation.id} className={`absolute flex flex-col overflow-hidden rounded-lg border ${annotation.mark ? MARK_STYLES[annotation.mark].box : kind.className} ${isSelected ? 'ring-2 ring-primary' : ''}`} style={{ left: x, top: y, width: NODE.width, height: NODE.height }}>
                   <button type="button" onClick={() => onSelect(annotation)} aria-current={isSelected} title={annotation.text} className="min-h-0 flex-1 px-2 pt-1 text-left hover:bg-accent/60">
-                    <span className="block text-[11px] text-muted-foreground">{annotation.mark ? <MarkBadge mark={annotation.mark} /> : kind.label}, {formatTime(annotation.startMs, true)}</span>
+                    <span className="block truncate text-[11px] text-muted-foreground">{annotation.mark ? <MarkBadge mark={annotation.mark} /> : kind.label}{annotation.program && children.length === 0 && <> <span className="font-semibold text-foreground">{annotation.program}</span></>}, {formatTime(annotation.startMs, true)}</span>
                     <span className={`text-xs leading-snug ${children.length > 0 ? 'line-clamp-1' : 'line-clamp-3'}`}>{annotation.text || 'No text yet'}</span>
                   </button>
                   {children.length > 0 && (

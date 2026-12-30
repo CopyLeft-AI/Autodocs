@@ -3,6 +3,7 @@ import { ref, STRING, BOOLEAN, UUID_STRING } from './builders';
 import type { JsonSchema } from './types';
 
 const DATE_TIME: JsonSchema = { type: 'string', format: 'date-time' };
+const PROGRAM: JsonSchema = { type: 'string', nullable: true, minLength: 1, maxLength: 40, description: 'The program that speaks, or that the person talks to.' };
 const MARK: JsonSchema = { type: 'string', enum: ['error', 'repair'], nullable: true, description: 'An error of the person, or a step that repairs one.' };
 
 /** Reusable request and response bodies, shared by the path descriptions. */
@@ -90,17 +91,17 @@ export const SCHEMAS: Record<string, JsonSchema> = {
   AnnotationInput: {
     type: 'object',
     required: ['layerId', 'startMs', 'endMs'],
-    properties: { layerId: UUID_STRING, startMs: { type: 'integer', minimum: 0 }, endMs: { type: 'integer', minimum: 0 }, text: STRING, depth: { type: 'integer', nullable: true, minimum: -1 }, mark: MARK },
+    properties: { layerId: UUID_STRING, startMs: { type: 'integer', minimum: 0 }, endMs: { type: 'integer', minimum: 0 }, text: STRING, depth: { type: 'integer', nullable: true, minimum: -1 }, mark: MARK, program: PROGRAM },
   },
   AnnotationChanges: {
     type: 'object',
     required: ['expectedVersion'],
-    properties: { expectedVersion: { type: 'integer' }, layerId: UUID_STRING, startMs: { type: 'integer' }, endMs: { type: 'integer' }, text: STRING, depth: { type: 'integer', nullable: true }, mark: MARK },
+    properties: { expectedVersion: { type: 'integer' }, layerId: UUID_STRING, startMs: { type: 'integer' }, endMs: { type: 'integer' }, text: STRING, depth: { type: 'integer', nullable: true }, mark: MARK, program: PROGRAM },
   },
   Annotation: {
     type: 'object',
     properties: {
-      id: UUID_STRING, layerId: UUID_STRING, startMs: { type: 'integer' }, endMs: { type: 'integer' }, text: STRING, depth: { type: 'integer', nullable: true }, mark: MARK,
+      id: UUID_STRING, layerId: UUID_STRING, startMs: { type: 'integer' }, endMs: { type: 'integer' }, text: STRING, depth: { type: 'integer', nullable: true }, mark: MARK, program: PROGRAM,
       origin: { type: 'string', enum: ['ai', 'human', 'imported'] }, authorName: { ...STRING, nullable: true },
       aiBackend: { ...STRING, nullable: true }, aiModel: { ...STRING, nullable: true },
       boundaryBackend: { ...STRING, nullable: true }, boundaryModel: { ...STRING, nullable: true },

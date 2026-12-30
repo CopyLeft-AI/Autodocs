@@ -80,6 +80,7 @@ export function AnnotationTree({ annotations, selectedId, follow = false, onSele
             <span className={`block text-sm break-words ${children.length > 0 ? 'font-semibold' : ''}`}>{annotation.text || <em className="text-muted-foreground">No text yet</em>}</span>
             <span className="flex flex-wrap items-center gap-x-2 font-mono text-[11px] text-muted-foreground">
               {formatTime(annotation.startMs, true)} to {formatTime(annotation.endMs, true)}
+              {annotation.program && children.length === 0 && <span className="font-semibold text-foreground">{annotation.program}</span>}
               {annotation.mark && <MarkBadge mark={annotation.mark} />}
               {children.length > 0 && !isOpen && <span>{countLeaves(node)} inside</span>}
               {children.length > 0 && <ErrorCount count={countErrors(node)} />}

@@ -27,6 +27,7 @@ import { HistoryList } from './HistoryList';
 import { LiveAnnotationDetails, LiveAnnotations } from './LiveAnnotations';
 import { ProvenanceLegend } from './ProvenanceBadge';
 import { EventGraph, GoalMap } from './SessionGraphs';
+import { StepsPerTool } from './StepsPerTool';
 import { ShareDialog } from './ShareDialog';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { TerminalView } from './TerminalView';
@@ -34,8 +35,8 @@ import { Timeline } from './Timeline';
 import { Transport, type TransportActions } from './Transport';
 
 type Tab = 'annotation' | 'tree' | 'content' | 'history';
-type View = 'replay' | 'events' | 'goals';
-const VIEWS: [View, string][] = [['replay', 'Replay'], ['events', 'Event graph'], ['goals', 'Goal map']];
+type View = 'replay' | 'events' | 'goals' | 'tools';
+const VIEWS: [View, string][] = [['replay', 'Replay'], ['events', 'Event graph'], ['goals', 'Goal map'], ['tools', 'Steps per tool']];
 const TABS: Array<[Tab, string]> = [['annotation', 'Annotation'], ['tree', 'Tree'], ['content', 'Content'], ['history', 'History']];
 const headerButton = 'inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-accent';
 
@@ -193,7 +194,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
     const second = rangeB ?? timeMs;
     if (first === second) { setEmptyAt(timeMs); return; }
     pause();
-    const created = await actions.createAnnotation({ layerId: target, startMs: Math.min(first, second), endMs: Math.max(first, second), text: '', depth: 0, mark: null });
+    const created = await actions.createAnnotation({ layerId: target, startMs: Math.min(first, second), endMs: Math.max(first, second), text: '', depth: 0, mark: null, program: null });
     if (!created) return;
     setEmptyAt(null);
     setRangeA(null);
@@ -356,6 +357,8 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
                 ? <p className="text-sm text-muted-foreground">This timeline has no annotations yet.</p>
                 : view === 'events'
                 ? <EventGraph key={layerId} annotations={layerAnnotations} events={recording?.events ?? []} selectedId={selectedId} onSelect={jumpToLastItem} />
+                : view === 'tools'
+                ? <StepsPerTool key={layerId} annotations={layerAnnotations} selectedId={selectedId} onSelect={jumpToLastItem} />
                 : <GoalMap annotations={layerAnnotations} selectedId={selectedId} onSelect={jumpToLastItem} />}
             </div>
           ) : recording

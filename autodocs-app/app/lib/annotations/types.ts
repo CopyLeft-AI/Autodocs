@@ -7,6 +7,11 @@ export type Mark = 'error' | 'repair';
 
 export const isMark = (value: unknown): value is Mark => value === 'error' || value === 'repair';
 
+const LONGEST_PROGRAM = 40;
+
+export const isProgram = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= LONGEST_PROGRAM && !value.includes('\u0000');
+
 export interface Annotation {
   id: string;
   layerId: string;
@@ -16,6 +21,8 @@ export interface Annotation {
   /** Hierarchy marker from the annotation model: -1 opens a sub-task, 0 continues, n closes n levels. An AI annotation without one is a branch: it stands for all annotations inside its time. */
   depth: number | null;
   mark: Mark | null;
+  /** The program that speaks here or that the person talks to; "unknown" when Model 0 could not tell. */
+  program: string | null;
   origin: AnnotationOrigin;
   authorName: string | null;
   aiBackend: string | null;
@@ -67,6 +74,7 @@ export interface AnnotationInput {
   text: string;
   depth: number | null;
   mark: Mark | null;
+  program: string | null;
 }
 
 export type AnnotationChanges = Partial<AnnotationInput>;

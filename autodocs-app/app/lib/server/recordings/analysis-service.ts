@@ -2,7 +2,7 @@
 import type { PoolClient } from 'pg';
 
 // Ours
-import { readModels, readResultBranches, readResultEventsWithIndexes, readResultMarks, type AnalysisOptions } from '@/app/lib/annotations/analysis';
+import { readModels, readResultBranches, readResultEventsWithIndexes, readResultMarks, readResultPrograms, type AnalysisOptions } from '@/app/lib/annotations/analysis';
 import { markEvents, timeAnalysisEvents, timeBranches } from '@/app/lib/annotations/legacy';
 import { toVersion2 } from '@/app/lib/cast/parse';
 import { db } from '@/app/lib/server/db';
@@ -32,7 +32,7 @@ export async function saveAnalysisResult(
   if (!session) throw new RequestError(404, 'Session not found.');
   const models = readModels(result.models);
   const { events, eventIndexes } = readResultEventsWithIndexes(result.content);
-  const timed = markEvents(timeAnalysisEvents(events, session.durationSeconds * 1000), eventIndexes, readResultMarks(result.content));
+  const timed = markEvents(timeAnalysisEvents(events, session.durationSeconds * 1000), eventIndexes, readResultMarks(result.content), readResultPrograms(result.content));
   const branches = timeBranches(readResultBranches(result.content), timed, eventIndexes);
   const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
   await insertAnnotatedLayer(client, sessionId, {

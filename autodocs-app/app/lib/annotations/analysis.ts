@@ -1,6 +1,6 @@
 /** What the analysis service returns, and the choices offered before running it. */
 import type { SessionEvent } from '../session-content';
-import { isMark, type Mark } from './types';
+import { isMark, isProgram, type Mark } from './types';
 
 export interface ModelUse { backend: string; model: string; }
 
@@ -59,6 +59,14 @@ export function readResultMarks(lines: string[]): Map<number, Mark> {
       if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0 || !isMark(mark)) throw new Error('Invalid marks returned by ML service.');
       return [index, mark];
     });
+  }));
+}
+
+/** The program that Model 0 named for an event, by its ML index. */
+export function readResultPrograms(lines: string[]): Map<number, string> {
+  return new Map(lines.flatMap((line) => {
+    const { idx, program } = JSON.parse(line) as { idx?: unknown; program?: unknown };
+    return typeof idx === 'number' && isProgram(program) ? [[idx, program] as const] : [];
   }));
 }
 

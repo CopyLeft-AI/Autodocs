@@ -80,15 +80,15 @@ describe('librecode annotations', () => {
   const cast = lines({ version: 2, width: 80, height: 24 }, [1, 'o', 'a']);
 
   test('what is exported can be imported again', () => {
-    const exported = writeLibrecodeAnnotations(cast, [{ title: 'Level 0', annotations: [{ id: 'x', startMs: 100, endMs: 900, text: 'ls', depth: -1, mark: 'error', provenance: { origin: 'ai', author: null, model: 'm', editedBy: null } }] }]);
+    const exported = writeLibrecodeAnnotations(cast, [{ title: 'Level 0', annotations: [{ id: 'x', startMs: 100, endMs: 900, text: 'ls', depth: -1, mark: 'error', program: 'ls', provenance: { origin: 'ai', author: null, model: 'm', editedBy: null } }] }]);
     const [layer] = readLibrecodeAnnotations(parse(exported).header);
-    expect(layer).toEqual({ title: 'Level 0', annotations: [{ startMs: 100, endMs: 900, text: 'ls', depth: -1, mark: 'error', claimedAuthor: 'm' }] });
+    expect(layer).toEqual({ title: 'Level 0', annotations: [{ startMs: 100, endMs: 900, text: 'ls', depth: -1, mark: 'error', program: 'ls', claimedAuthor: 'm' }] });
     expect(exported.split('\n')[1]).toBe(cast.split('\n')[1]);
   });
 
   test('files from the old annotator import, with swapped bounds repaired', () => {
     const header = { librecode_annotations: { note: 'librecode annotations', layers: [{ annotations: [{ group: 'g', beginning: 2000, end: 1000, text: 't' }, { beginning: 'bad' }] }] } };
-    expect(readLibrecodeAnnotations(header)).toEqual([{ title: 'Timeline Level 0', annotations: [{ startMs: 1000, endMs: 2000, text: 't', depth: null, mark: null, claimedAuthor: null }] }]);
+    expect(readLibrecodeAnnotations(header)).toEqual([{ title: 'Timeline Level 0', annotations: [{ startMs: 1000, endMs: 2000, text: 't', depth: null, mark: null, program: null, claimedAuthor: null }] }]);
     expect(readLibrecodeAnnotations({})).toEqual([]);
   });
 });

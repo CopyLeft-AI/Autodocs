@@ -2,7 +2,7 @@
 
 import { IconTrash } from '@tabler/icons-react';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { isMark, type Annotation } from '@/app/lib/annotations/types';
+import { isMark, isProgram, type Annotation } from '@/app/lib/annotations/types';
 import type { SessionEditor } from '@/app/lib/editor/use-session-editor';
 import { formatTime, parseTime } from '@/app/lib/editor/timeline';
 import { ProvenanceBadge } from './ProvenanceBadge';
@@ -142,6 +142,17 @@ export function AnnotationForm({ annotation, sessionId, actions, readOnly, timeM
           <option value="error">An error</option>
           <option value="repair">Repairs an error</option>
         </select>
+      </label>}
+      {!isBranch(annotation) && <label className="block space-y-1">
+        <span className="text-xs text-muted-foreground">Program</span>
+        <input key={`${annotation.id} ${annotation.version}`} defaultValue={annotation.program ?? ''} readOnly={readOnly} maxLength={40} placeholder="Not known" spellCheck={false}
+          onBlur={(event) => {
+            const name = event.target.value.trim();
+            const program = isProgram(name) ? name : null;
+            if (!readOnly && program !== annotation.program) void actions.updateAnnotation(annotation, { program });
+          }}
+          onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+          className="w-full rounded border border-border bg-background px-2 py-1 font-mono text-sm" />
       </label>}
       {!readOnly && (confirmingDelete ? (
         <div className="flex items-center gap-2 text-sm">

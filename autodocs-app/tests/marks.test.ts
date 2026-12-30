@@ -2,9 +2,9 @@
 import { describe, expect, test } from 'bun:test';
 
 // Ours
-import { readResultBranches, readResultEventsWithIndexes, readResultMarks } from '../app/lib/annotations/analysis';
+import { readResultBranches, readResultEventsWithIndexes, readResultMarks, readResultPrograms } from '../app/lib/annotations/analysis';
 import { readLibrecodeAnnotations } from '../app/lib/annotations/librecode';
-import { goalMap } from '../app/lib/editor/graph';
+import { goalMap, stepsPerTool } from '../app/lib/editor/graph';
 import { liveKey, liveTimelines } from '../app/lib/editor/live';
 import { buildTree, countErrors } from '../app/lib/editor/tree';
 import { parseAnnotationChanges, parseAnnotationInput } from '../app/lib/server/recordings/validation';
@@ -47,5 +47,31 @@ describe('errors and their repair', () => {
     expect(() => parseAnnotationChanges({ expectedVersion: 1, mark: 'bad' })).toThrow('Invalid mark');
     const imported = { librecode_annotations: { layers: [{ annotations: [{ beginning: 0, end: 1, text: 'a', mark: 'bad' }] }] } };
     expect(readLibrecodeAnnotations(imported)[0].annotations[0].mark).toBeNull();
+  });
+});
+
+describe('the program of a step', () => {
+  const spoken = (idx: number, program?: unknown) => JSON.stringify({ ...JSON.parse(event(idx, `Step ${idx}`)), program });
+  const lines = [spoken(0, 'bash'), spoken(1, 'apt'), spoken(2, 'apt'), spoken(3), spoken(4, 'unknown'),
+    JSON.stringify({ idx: 5, marks: [[1, 'error']] }), JSON.stringify({ idx: 6, branch: [1, 2], summary: 'Install it' })];
+
+  test('is read from its line; names that make no sense are left out', () => {
+    expect([...readResultPrograms(lines)]).toEqual([[0, 'bash'], [1, 'apt'], [2, 'apt'], [4, 'unknown']]);
+    expect(readResultPrograms([spoken(0, ''), spoken(1, 7), spoken(2, 'x'.repeat(41)), spoken(3, ' a')]).size).toBe(0);
+    expect(readResultEventsWithIndexes(lines).events).toHaveLength(5);
+  });
+
+  test('counts the steps and errors for each program, the most used first and the unnamed last', () => {
+    const [{ annotations }] = liveTimelines([{ id: 'j', status: 'running', partialAnnotations: lines }], 9000);
+    const tools = stepsPerTool(buildTree(annotations));
+    expect(tools.map(({ program, steps, errors }) => [program, steps.map(({ text }) => text), errors])).toEqual([
+      ['apt', ['Step 1', 'Step 2'], 1], ['bash', ['Step 0'], 0], ['unknown', ['Step 4'], 0], [null, ['Step 3'], 0],
+    ]);
+  });
+
+  test('can be corrected by a person', () => {
+    expect(parseAnnotationChanges({ expectedVersion: 1, program: 'less' }).changes).toEqual({ program: 'less' });
+    expect(parseAnnotationChanges({ expectedVersion: 1, program: null }).changes).toEqual({ program: null });
+    for (const program of ['', ' a', 'x'.repeat(41), 'a\u0000', 3]) expect(() => parseAnnotationChanges({ expectedVersion: 1, program })).toThrow('Invalid program');
   });
 });

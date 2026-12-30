@@ -52,20 +52,24 @@ export function timeAnalysisEvents(events: SessionEvent[], durationMs: number): 
     text: event.label,
     depth: event.depth,
     mark: null,
+    program: null,
     claimedAuthor: null,
   }));
 }
 
-/** Put the marks of a result on its events. */
-export const markEvents = (events: PortableAnnotation[], eventIndexes: (number | null)[], marks: Map<number, Mark>): PortableAnnotation[] =>
-  events.map((event, position) => ({ ...event, mark: marks.get(eventIndexes[position] ?? -1) ?? null }));
+/** Put the marks and programs of a result on its events. */
+export const markEvents = (events: PortableAnnotation[], eventIndexes: (number | null)[], marks: Map<number, Mark>, programs: Map<number, string>): PortableAnnotation[] =>
+  events.map((event, position) => {
+    const index = eventIndexes[position] ?? -1;
+    return { ...event, mark: marks.get(index) ?? null, program: programs.get(index) ?? null };
+  });
 
 /** Branches last from the start of their first event to the end of their last. An event can be missing when it got no text. */
 export function timeBranches(branches: ResultBranch[], events: PortableAnnotation[], eventIndexes: (number | null)[]): (PortableAnnotation & { eventIndex: number })[] {
   return branches.flatMap(({ first, last, label, eventIndex }) => {
     const inside = events.filter((_, position) => eventIndexes[position] !== null && eventIndexes[position]! >= first && eventIndexes[position]! <= last);
     if (inside.length < 2) return [];
-    return [{ startMs: inside[0].startMs, endMs: inside.at(-1)!.endMs, text: label, depth: null, mark: null, claimedAuthor: null, eventIndex }];
+    return [{ startMs: inside[0].startMs, endMs: inside.at(-1)!.endMs, text: label, depth: null, mark: null, program: null, claimedAuthor: null, eventIndex }];
   });
 }
 

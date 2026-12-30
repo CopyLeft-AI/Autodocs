@@ -149,3 +149,10 @@ def test_model_1_knows_the_program_and_its_question():
     events[2].prompt_xml = events[2].prompt_xml.replace("<user_input>", '<user_input entered="n">')
     assert "<last_input>n[Enter]</last_input>" in model1.build_inputs(model1.make_flush_package(events, 3), depth_in_words=True)
     assert "<program>" not in model1.build_inputs(model1.make_flush_package(events, 2))
+
+
+def test_a_result_names_the_program_where_it_is_known():
+    event = model1.Event(3, "<event>x</event>", program="apt")
+    label = {"depth": 0, "summary": "Ask"}
+    assert json.loads(model1.event_line(event, label, event.xml)) == {"idx": 3, "depth": 0, "summary": "Ask", "xml": "<event>x</event>", "program": "apt"}
+    assert "program" not in json.loads(model1.event_line(model1.Event(0, "x"), label, "x"))

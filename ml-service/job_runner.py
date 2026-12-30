@@ -335,10 +335,7 @@ class JobRunner:
                 async with limiter.slot(RequestLimiter.SUMMARY_PRIORITY) if limiter is not None else contextlib.nullcontext():
                     result = await model1.annotate_one(events, event.idx, client, annotate_step, defer_long_retries=True)
                 if result is not None:
-                    line = json.dumps({
-                        "idx": event.idx, "depth": result["depth"],
-                        "summary": result["summary"], "xml": event.xml,
-                    })
+                    line = model1.event_line(event, result, event.xml)
                     predictions.append(line)
                     await self.store.add_annotation(job_id, line)
                 await report_annotations()
