@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from config import StepConfig
-from inference_retry import IncompleteInferenceResponse
+from inference_retry import AnswerCutOff, IncompleteInferenceResponse
 from inference_trace import ChatResponseCapture, inference_capture
 import prompt_head
 
@@ -52,7 +52,7 @@ def _timeout(seconds: float) -> httpx.Timeout:
     )
 
 
-class AnswerTooLong(RuntimeError):
+class AnswerTooLong(AnswerCutOff):
     """The model reached max_tokens; `partial` is what it wrote until then."""
 
     def __init__(self, partial: str = "") -> None:

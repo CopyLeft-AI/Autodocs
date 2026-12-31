@@ -160,8 +160,9 @@ class JobStore:
         """Record how many model requests this job runs at once."""
         await self._mutate(job_id, parallelRequests=count)
 
-    async def progress(self, job_id: str, stage_id: str, current: int, total: int, detail: str, estimated: bool = False) -> None:
+    async def progress(self, job_id: str, stage_id: str, current: int, total: int, detail: str, estimated: bool = False, seconds: float | None = None) -> None:
         """Record stage progress. `estimated` marks a total that is still a guess.
+        `seconds` is the time that the model has worked for this stage, if it was measured.
 
         Stages can overlap (event summaries start while boundaries are still
         being detected), so the job percent sums every running stage and never
@@ -172,6 +173,8 @@ class JobStore:
             stage = next(stage for stage in state["stages"] if stage["id"] == stage_id)
             previous_current = stage["current"]
             stage.update({"current": current, "total": total, "estimated": estimated, "detail": detail})
+            if seconds is not None:
+                stage["seconds"] = round(seconds, 1)
             weight = 0.0
             for candidate in state["stages"]:
                 if candidate["status"] == "completed":
@@ -179,7 +182,8 @@ class JobStore:
                 elif candidate["status"] == "running" and candidate["total"]:
                     weight += candidate["weight"] * min(candidate["current"] / candidate["total"], 1)
             state["percent"] = max(state["percent"], min(99, int(weight)))
-            milestone = total and (current == 1 or current == total or (current * 100 // total) // 10 > (previous_current * 100 // total) // 10)
+            # Only when something was done: the guess of the total changes much more often.
+            milestone = total and current != previous_current and (current == 1 or current == total or (current * 100 // total) // 10 > (previous_current * 100 // total) // 10)
             if milestone:
                 self._append_event(state, "progress", detail)
             self._touch(state)
@@ -444,17 +448,18 @@ class JobStore:
                 return
             state.update(changes)
             if message:
+                event = self._append_event(state, kind, message)
                 if kind in ("inference-retry", "inference-error"):
-                    state.setdefault("inferenceErrors", []).append(
-                        {"at": self._now(), "kind": kind, "message": message}
-                    )
-                self._append_event(state, kind, message)
+                    # The same entry, so that the log can tell that it is one.
+                    state.setdefault("inferenceErrors", []).append(event)
             self._touch(state)
             self._write_json(self._state_path(job_id), state)
 
-    def _append_event(self, state: dict[str, Any], kind: str, message: str) -> None:
-        state["timeline"].append({"at": self._now(), "kind": kind, "message": message})
+    def _append_event(self, state: dict[str, Any], kind: str, message: str) -> dict[str, str]:
+        event = {"at": self._now(), "kind": kind, "message": message}
+        state["timeline"].append(event)
         state["timeline"] = state["timeline"][-120:]
+        return event
 
     def _touch(self, state: dict[str, Any]) -> None:
         state["updatedAt"] = self._now()

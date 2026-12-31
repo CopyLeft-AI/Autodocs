@@ -2,8 +2,20 @@
 
 import { IconTimelineEvent } from '@tabler/icons-react';
 import { useState } from 'react';
-import type { MlJobStatus } from '@/app/lib/server/ml-jobs';
+import type { MlJobStatus, MlJobTimelineEvent } from '@/app/lib/server/ml-jobs';
 import { Modal } from './Modal';
+
+/** So many entries the ML service keeps for one job (job_store.py). */
+const KEPT_ENTRIES = 120;
+
+/** The newest entry first. A request that has ended is one entry, not one for its start and one for its end. */
+export function logEntries({ timeline, inferenceErrors = [] }: Pick<MlJobStatus, 'timeline' | 'inferenceErrors'>): MlJobTimelineEvent[] {
+  const entries = [...new Map([...inferenceErrors, ...timeline].map((event) => [JSON.stringify(event), event])).values()];
+  const ended = entries.filter((event) => event.kind.startsWith('inference-') && event.kind !== 'inference-start');
+  return entries
+    .filter((event) => event.kind !== 'inference-start' || !ended.some((end) => end.at >= event.at && end.message.startsWith(event.message)))
+    .sort((first, second) => second.at.localeCompare(first.at));
+}
 
 export function InferenceLog({ jobs }: { jobs: MlJobStatus[] }) {
   const [open, setOpen] = useState(false);
@@ -21,8 +33,7 @@ export function InferenceLog({ jobs }: { jobs: MlJobStatus[] }) {
         <Modal title="Inference log" onClose={() => setOpen(false)}>
           <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
             {jobs.map((job) => {
-              const timeline = [...new Map([...(job.inferenceErrors ?? []), ...job.timeline].map((event) => [JSON.stringify(event), event])).values()]
-                .sort((first, second) => second.at.localeCompare(first.at));
+              const timeline = logEntries(job);
               return (
                 <section key={job.id}>
                   <h3 className="mb-2 text-sm">{job.title} · {job.status}</h3>
@@ -35,6 +46,7 @@ export function InferenceLog({ jobs }: { jobs: MlJobStatus[] }) {
                       </li>
                     ))}
                   </ol>
+                  {job.timeline.length >= KEPT_ENTRIES && <p className="mt-3 text-xs text-muted-foreground">Older entries are not kept, except errors.</p>}
                 </section>
               );
             })}
