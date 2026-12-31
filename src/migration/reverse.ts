@@ -83,7 +83,7 @@ export function reverse_snapshot(selections: ReverseSelection[]): Record<SourceT
         result.terminal_session_access.push({ user_id: source.legacyOwner, terminal_session_id: source.legacy, owner: true })
         for (const grant of source.grants) {
             users.add(grant.legacy)
-            result.terminal_session_access.push({ user_id: grant.legacy, terminal_session_id: source.legacy, owner: false, can_annotate: false,
+            result.terminal_session_access.push({ user_id: grant.legacy, terminal_session_id: source.legacy, owner: false, can_annotate: grant.role === 'editor',
                 shared_by_user_id: source.legacyOwner })
         }
         for (const [position, track] of session.layers.entries()) result.annotation_layers.push({ id: ids.layers.get(track.id), terminal_session_id: source.legacy,

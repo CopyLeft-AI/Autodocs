@@ -13,4 +13,4 @@ app.use((req,_res,next)=>{
     next()
 })
 app.use(application())
-serve(app)
+await serve(app)

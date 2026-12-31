@@ -4,8 +4,11 @@
 | --- | --- | --- |
 | HOST | 127.0.0.1 | Listener address |
 | PORT | 4178 | Web and API port |
+| AUTODOCS_BACKEND | auto | `postgres` to require PostgreSQL, `sqlite` to force local storage |
+| AUTODOCS_DATABASE_URL | DATABASE_URL | PostgreSQL connection URL, reachable from the server or container |
+| PGDATABASE, PGUSER, PGPASSWORD | POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD | Connection without a URL, PGHOST and PGPORT default to 127.0.0.1 and 5432 |
 | AUTODOCS_URL | http://127.0.0.1:4178 | Public origin for invitations and sign-in callbacks |
-| AUTODOCS_HOME | .autodocs | Private workspace, SQLite database and settings |
+| AUTODOCS_HOME | .autodocs | Private settings and local SQLite database in SQLite mode |
 | AUTODOCS_CONFIG_FILE | Workspace config.json | Model settings, including credentials |
 | AUTODOCS_SIGNUP | open | closed for first administrator only |
 | AUTODOCS_STRICT | 0 | 1 to disable original retention, cloud inference and model traces |
@@ -23,7 +26,19 @@ AUTODOCS_SIGNUP=closed PORT=4178 bun run start
 
 [Readiness check](http://127.0.0.1:4178/api/ready) · Expected response `{"ready":true}`
 
-The first account becomes the administrator.
+**Empty workspace** · The first account becomes the administrator.
+
+## [PostgreSQL](migration.md)
+
+Without PostgreSQL settings, AutoDocs uses a local SQLite file. If PostgreSQL is configured but unreachable, startup stops.
+
+AutoDocs reads from an in-memory copy and commits edits to PostgreSQL before reporting success. Run one server per database and allow enough memory for the whole workspace.
+
+**Integration test** · PostgreSQL 16 · `127.0.0.1` · database name ending in `_test` · `CREATEDB` · `pgcrypto` · port 48285
+
+```sh
+AUTODOCS_TEST_POSTGRES=postgres://localhost_user@127.0.0.1/studio_test bun run check:postgres
+```
 
 ## Remote guests
 

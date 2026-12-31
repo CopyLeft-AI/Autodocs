@@ -31,6 +31,10 @@ router.delete('/devices/:id',(req,res)=>{
     db.run('DELETE FROM tokens WHERE person=? AND hash IN (SELECT hash FROM devices WHERE id=?)',[p.id,req.params.id])
     res.json({ok:true})
 })
+/** Legacy bcryptjs credentials use only the first 72 bytes. */
+function verify_password(password:string,hash:string):Promise<boolean>{
+    return Bun.password.verify(hash.startsWith("$2")?Buffer.from(password).subarray(0,72):password,hash)
+}
 const login=z.object({email:z.string().trim().email().toLowerCase(),password:z.string().min(1).max(256)})
 const signup=login.extend({name:z.string().trim().min(1).max(80),password:z.string().min(10).max(256)})
 export interface Account {id:string;name:string;email:string;hash:string|null;oidc:string|null}
@@ -50,7 +54,7 @@ router.post('/login',async(req,res)=>{
     throttle('login'+req.ip,30)
     const input=login.parse(req.body)
     const row=get<Account>('SELECT * FROM accounts WHERE email=?',input.email)
-    requireThat(row?.hash&&await Bun.password.verify(input.password,row.hash),'Email or password is incorrect',401)
+    requireThat(row?.hash&&await verify_password(input.password,row.hash),'Email or password is incorrect',401)
     res.json(grant(row.id,res))
 })
 router.get('/me',(req,res)=>{res.json(logged(req))})
@@ -63,7 +67,7 @@ router.patch('/me',async(req,res)=>{
     const row=get<Account>('SELECT * FROM accounts WHERE id=?',p.id)!
     let hash=row.hash
     if(input.password||input.email){
-        requireThat(!row.oidc&&hash&&input.current&&await Bun.password.verify(input.current,hash),'Confirm your current password or use your identity provider',403)
+        requireThat(!row.oidc&&hash&&input.current&&await verify_password(input.current,hash),'Confirm your current password or use your identity provider',403)
         if(input.password)hash=await Bun.password.hash(input.password,'argon2id')
         if(input.email)requireThat(!get('SELECT 1 FROM accounts WHERE email=? AND id<>?',input.email,p.id),'Email in use',409)
     }

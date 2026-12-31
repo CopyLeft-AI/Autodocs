@@ -4,6 +4,8 @@ services:
     ports:
       - "127.0.0.1:${PORT:-4178}:4178"
     environment:
+      AUTODOCS_BACKEND: "${AUTODOCS_BACKEND:-auto}"
+      AUTODOCS_DATABASE_URL: "${AUTODOCS_DATABASE_URL:-${DATABASE_URL:-}}"
       AUTODOCS_URL: "${AUTODOCS_URL:-http://127.0.0.1:4178}"
       AUTODOCS_SIGNUP: "${AUTODOCS_SIGNUP:-closed}"
       SSO_SECRET_KEY: "${SSO_SECRET_KEY:-}"

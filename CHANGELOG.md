@@ -11,6 +11,7 @@ All notable changes to this project are documented here, following
 - Per-stage inference settings, ordered model history, job controls and usage diagnostics
 - Recording migration, review history, access groups and consent controls
 - [Terminal manual](cli/USAGE.md) and [six animated demonstrations](README.md)
+- [PostgreSQL storage and automatic account, recording and annotation import](documentation/migration.md)
 
 ## Previous implementation before the rewrite
 

@@ -13,7 +13,7 @@ export function isolate(root:string,port:number):string {
         }
     }
     Object.assign(process.env,{
-        AUTODOCS_HOME:root,
+        AUTODOCS_BACKEND:'sqlite',AUTODOCS_HOME:root,
         AUTODOCS_CONFIG_FILE:join(root,'config.json'),
         AUTODOCS_URL:base,
         PORT:String(port),

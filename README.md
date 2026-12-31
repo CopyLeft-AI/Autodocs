@@ -25,7 +25,9 @@ We used synthetic examples and shortened the pauses.
 
 ## Quick start
 
-The first account becomes the administrator. Model analysis waits for you to start it.
+**[Upgrading from PostgreSQL](documentation/migration.md)** · Leave PostgreSQL running while you change branches. Start AutoDocs from the repository root and sign in with your existing email and password.
+
+**Empty workspace** · The first account becomes the administrator. Model analysis waits for you to start it.
 
 1. **Library → Try an example**
 2. **Search** → `invalid parameter "root"`

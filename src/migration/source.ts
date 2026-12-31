@@ -22,6 +22,13 @@ export type LegacyRow = Record<string, unknown>
 export interface SourceIssue { table: SourceTable; row: number; issue: string; legacyId?: string }
 export interface LegacySource { tables: Record<SourceTable, LegacyRow[]>; inputCounts: Record<SourceTable, number>; unresolved: SourceIssue[] }
 export interface MigrationPolicy { allowOriginal: boolean; terms: string[] }
+export interface LegacyAccount {
+    id: string; name: string; email: string; password_hash: string | null
+    role: 'user' | 'admin' | null; can_edit_settings: boolean | null; rights_mode: 'own' | 'groups' | null
+}
+export interface LegacyGroup { id: string; name: string; is_admin: boolean; can_edit_settings: boolean }
+export interface LegacyMembership { group_id: string; user_id: string }
+export interface FirstRunSource { source: LegacySource; accounts: LegacyAccount[]; groups: LegacyGroup[]; memberships: LegacyMembership[] }
 
 /** Read historical UUIDs and current account IDs in their canonical representation. */
 export function account_id(value: unknown): string {
@@ -175,12 +182,31 @@ export function migration_policy(config: unknown, strict = false): MigrationPoli
 
 /** Read only the published legacy PostgreSQL tables in a consistent read-only transaction. */
 export async function read_postgres(url: string): Promise<LegacySource> {
+    const snapshot = await postgres_snapshot(url, false)
+    requireThat(snapshot, 'The legacy AutoDocs database schema is incomplete')
+    return snapshot.source
+}
+
+/** Return no data for unrelated databases. Credentials are only read during first-run adoption. */
+export function read_first_run_postgres(url: string): Promise<FirstRunSource | undefined> {
+    return postgres_snapshot(url, true)
+}
+
+async function postgres_snapshot(url: string, first_run: boolean): Promise<FirstRunSource | undefined> {
     requireThat(/^postgres(?:ql)?:\/\//i.test(url), 'Set AUTODOCS_LEGACY_DATABASE_URL to an explicit PostgreSQL source')
     const sql = new SQL({ url, max: 1, connectionTimeout: 15 })
     try {
-        const tables = await sql.begin('ISOLATION LEVEL REPEATABLE READ, READ ONLY', async tx => {
-            const [features] = await tx`SELECT to_regclass('public.annotation_layers') IS NOT NULL AS layers,
+        return await sql.begin('ISOLATION LEVEL REPEATABLE READ, READ ONLY', async tx => {
+            const [features] = await tx`SELECT to_regclass('public.users') IS NOT NULL AS users,
+                to_regclass('public.terminal_sessions') IS NOT NULL AS recordings,
+                to_regclass('public.terminal_session_access') IS NOT NULL AS access,
+                to_regclass('public.user_groups') IS NOT NULL AS groups,
+                to_regclass('public.user_group_members') IS NOT NULL AS members,
+                to_regclass('public.annotation_layers') IS NOT NULL AS layers,
                 to_regclass('public.annotations') IS NOT NULL AS notes, to_regclass('public.annotation_revisions') IS NOT NULL AS revisions`
+            if (first_run && !Object.values(features).some(Boolean)) return undefined
+            requireThat(features.users && features.recordings && features.access, 'The legacy AutoDocs database schema is incomplete')
+            if (first_run) requireThat(features.groups === features.members, 'The legacy AutoDocs group schema is incomplete')
             const [size] = await tx`SELECT coalesce(sum(octet_length(content)::bigint + coalesce(octet_length(to_jsonb(s)->>'recording'),0)),0)::text AS bytes
                 FROM public.terminal_sessions s`
             requireThat(Number(size?.bytes) <= MAX_SOURCE_BYTES, 'Historical recording data exceeds the migration input limit')
@@ -196,25 +222,37 @@ export async function read_postgres(url: string): Promise<LegacySource> {
             }
             requireThat(bytes <= MAX_SOURCE_BYTES, 'Historical annotation and recording data exceed the migration input limit')
             const limit = MAX_TABLE_ROWS + 1
-            return {
-                users: await tx`SELECT id::text, name, email FROM public.users ORDER BY id LIMIT ${limit}`,
+            const accounts: LegacyAccount[] = first_run ? await tx`SELECT id::text, name, email, password_hash,
+                to_jsonb(u)->>'role' AS role, to_jsonb(u)->'can_edit_settings' AS can_edit_settings, to_jsonb(u)->>'rights_mode' AS rights_mode
+                FROM public.users u ORDER BY id LIMIT ${limit}` : []
+            const groups: LegacyGroup[] = first_run && features.groups ? await tx`SELECT id::text, name, is_admin, can_edit_settings
+                FROM public.user_groups ORDER BY id LIMIT ${limit}` : []
+            const memberships: LegacyMembership[] = first_run && features.members ? await tx`SELECT group_id::text, user_id::text
+                FROM public.user_group_members ORDER BY group_id,user_id LIMIT ${limit}` : []
+            requireThat(groups.length <= MAX_TABLE_ROWS && memberships.length <= MAX_TABLE_ROWS, 'Historical groups exceed the migration row limit')
+            const source = source_tables({
+                users: first_run ? accounts : await tx`SELECT id::text, name, email FROM public.users ORDER BY id LIMIT ${limit}`,
                 terminal_sessions: await tx`SELECT id::text, title, duration_seconds, content, created_at::text,
                     to_jsonb(s)->>'recording' AS recording, to_jsonb(s)->'legacy_imported' AS legacy_imported
                     FROM public.terminal_sessions s ORDER BY id LIMIT ${limit}`,
                 terminal_session_access: await tx`SELECT user_id::text, terminal_session_id::text, owner, shared_at::text,
                     shared_by_user_id::text, created_at::text, to_jsonb(a)->'can_annotate' AS can_annotate
                     FROM public.terminal_session_access a ORDER BY terminal_session_id,user_id LIMIT ${limit}`,
-                annotation_layers: features.layers ? await tx`SELECT id::text, terminal_session_id::text, title, position, created_at::text
-                    FROM public.annotation_layers ORDER BY id LIMIT ${limit}` : [],
-                annotations: features.notes ? await tx`SELECT id::text, terminal_session_id::text, layer_id::text, start_ms, end_ms, text, depth, origin,
+                annotation_layers: features.layers ? (await tx`SELECT id::text, terminal_session_id::text, title, position, created_at::text,
+                    to_jsonb(l)->>'color' AS color FROM public.annotation_layers l ORDER BY id LIMIT ${limit}`).map(({ color, ...row }:LegacyRow) =>
+                    color == null ? row : { ...row, color }) : [],
+                annotations: features.notes ? (await tx`SELECT id::text, terminal_session_id::text, layer_id::text, start_ms, end_ms, text, depth, origin,
                     author_user_id::text, author_name, ai_backend, ai_model, boundary_backend, boundary_model,
-                    edited_by_user_id::text, edited_by_name, edited_at::text, version, created_at::text
-                    FROM public.annotations ORDER BY id LIMIT ${limit}` : [],
+                    edited_by_user_id::text, edited_by_name, edited_at::text, version, created_at::text,
+                    jsonb_strip_nulls(jsonb_build_object('kind',to_jsonb(a)->'kind','result',to_jsonb(a)->'result',
+                        'parent_id',to_jsonb(a)->'parent_id','evidence',to_jsonb(a)->'evidence',
+                        'source_depth',to_jsonb(a)->'source_depth','source_id',to_jsonb(a)->'source_id')) AS review_fields
+                    FROM public.annotations a ORDER BY id LIMIT ${limit}`).map(({ review_fields, ...row }:LegacyRow) => ({ ...row, ...record(review_fields) })) : [],
                 annotation_revisions: features.revisions ? await tx`SELECT id::text, terminal_session_id::text, annotation_id::text, action,
                     user_id::text, actor_name, summary, before, after, created_at::text FROM public.annotation_revisions ORDER BY id LIMIT ${limit}` : [],
-            }
+            })
+            return { source, accounts, groups, memberships }
         })
-        return source_tables(tables)
     } catch (error) {
         if (error instanceof Problem) throw error
         throw new Problem(400, 'Could not read the supported legacy PostgreSQL schema in a read-only transaction')

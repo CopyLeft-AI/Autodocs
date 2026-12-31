@@ -19,7 +19,7 @@ interface TargetGrant { person: string; role: string; until: number }
 export interface ReverseSelection { legacy: string; legacyOwner: string; session: Session; grants: PlannedGrant[] }
 export interface ApplyResult { run?: string; inserted: string[]; unchanged: {legacy: string; run: string}[] }
 
-const journal = `
+export const migration_journal_schema = `
     CREATE TABLE IF NOT EXISTS migration_runs (
         id TEXT PRIMARY KEY, source TEXT NOT NULL, digest TEXT NOT NULL, source_hash TEXT NOT NULL,
         created_at TEXT NOT NULL, undone_at TEXT
@@ -32,6 +32,7 @@ const journal = `
     );
     CREATE UNIQUE INDEX IF NOT EXISTS migration_active_legacy ON migration_records(source,legacy_id) WHERE active=1;
     CREATE UNIQUE INDEX IF NOT EXISTS migration_active_session ON migration_records(session_id) WHERE active=1;
+    CREATE TABLE IF NOT EXISTS automatic_migration (id INTEGER PRIMARY KEY CHECK(id=1));
 `
 
 /** Refuse to create an empty database or to initialize the workspace as a side effect. */
@@ -135,7 +136,7 @@ export function apply_migration(db: Database, plan: MigrationPlan, guard: string
     requireThat(!plan.retentionBlocked, 'The workspace forbids retaining original recordings', 403)
     if (!plan.recordings.length) return { inserted: [], unchanged: [] }
     return db.transaction((): ApplyResult => {
-        db.exec(journal)
+        db.exec(migration_journal_schema)
         const inserted: string[] = [], unchanged: ApplyResult['unchanged'] = []
         const pending: PlanRecording[] = []
         for (const recording of plan.recordings) {
@@ -166,7 +167,7 @@ export function apply_migration(db: Database, plan: MigrationPlan, guard: string
             const media = fingerprint(s)
             db.run('INSERT INTO fingerprints(session,owner,fingerprint) VALUES(?,?,?)', [s.id, s.owner, media])
             catalog_session(db, s)
-            for (const grant of recording.grants) db.run("INSERT INTO shares(session,person,role,until) VALUES (?,?,'viewer',0)", [s.id, grant.person])
+            for (const grant of recording.grants) db.run('INSERT INTO shares(session,person,role,until) VALUES (?,?,?,0)', [s.id, grant.person, grant.role ?? 'viewer'])
             db.run(`INSERT INTO migration_records(run,source,legacy_id,session_id,legacy_owner,owner,source_hash,input_hash,row_hash,share_hash,fingerprint,grants,active)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1)`, [run, plan.source, recording.legacy, s.id, recording.originalOwner, s.owner,
                 recording.sourceHash, recording.inputHash, workspace_row_hash(row), stable_digest(shares(db, s.id)), media, JSON.stringify(recording.grants)])
@@ -240,9 +241,9 @@ export function reverse_selection(db: Database, runId: string, owner: string, id
             const row = load(db, tracked.session_id)
             requireThat(row?.owner === owner, 'Selected recording is missing or no longer belongs to this owner: ' + legacy, 404)
             const session = JSON.parse(row.data) as Session
-            const current = new Set(includeShares ? shares(db, row.id).filter(grant => grant.role === 'viewer' && grant.until === 0).map(grant => grant.person) : [])
+            const current = new Map(includeShares ? shares(db, row.id).filter(grant => grant.until === 0).map(grant => [grant.person, grant.role]) : [])
             const original = JSON.parse(tracked.grants) as PlannedGrant[]
-            return { legacy, legacyOwner: tracked.legacy_owner, session: visible_session(session), grants: original.filter(grant => current.has(grant.person)) }
+            return { legacy, legacyOwner: tracked.legacy_owner, session: visible_session(session), grants: original.filter(grant => current.get(grant.person) === (grant.role ?? 'viewer')) }
         })
     }).deferred()
 }

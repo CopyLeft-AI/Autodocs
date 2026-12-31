@@ -1,3 +1,4 @@
+import {database_url} from './storage/config'
 import { Database } from 'bun:sqlite'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
@@ -10,7 +11,8 @@ import {catalog_session,install_catalog} from './knowledge/catalog'
 export const home=path.resolve(process.env.AUTODOCS_HOME||'.autodocs')
 process.umask(0o077)
 mkdirSync(home,{recursive:true,mode:0o700})
-export const db=new Database(path.join(home,'workspace.sqlite'),{create:true,strict:true})
+export const postgres_url=database_url()
+export const db=new Database(postgres_url?':memory:':path.join(home,'workspace.sqlite'),{create:true,strict:true})
 db.exec(`
 PRAGMA foreign_keys=ON;
 PRAGMA journal_mode=WAL;
@@ -42,6 +44,7 @@ const clip_fields=db.query<{name:string},[]>('PRAGMA table_info(resources)').all
 if(!clip_fields.includes('speaker'))db.exec("ALTER TABLE resources ADD COLUMN speaker TEXT DEFAULT ''")
 if(!clip_fields.includes('role'))db.exec("ALTER TABLE resources ADD COLUMN role TEXT DEFAULT 'interview'")
 if(!clip_fields.includes('sourceId'))db.exec("ALTER TABLE resources ADD COLUMN sourceId TEXT")
+if(!db.query("SELECT 1 FROM pragma_table_info('accounts') WHERE name='rights_mode'").get())db.exec("ALTER TABLE accounts ADD COLUMN rights_mode TEXT NOT NULL DEFAULT 'union'")
 install_catalog(db)
 export const digest=(data:string)=>createHash('sha256').update(data).digest('hex')
 export const secret=()=>randomBytes(32).toString('base64url')
@@ -49,8 +52,8 @@ export const get=<T>(q:string,...args:(string|number)[])=>db.query<T,(string|num
 export const all=<T>(q:string,...args:(string|number)[])=>db.query<T,(string|number)[]>(q).all(...args)
 export function person(id:string):Person{
     const row=get<Person>(`SELECT id,email,name,
-       admin OR EXISTS(SELECT 1 FROM members m JOIN teams t ON m.team=t.name WHERE m.person=a.id AND t.admin=1) AS canAdmin,
-       configure OR EXISTS(SELECT 1 FROM members m JOIN teams t ON m.team=t.name WHERE m.person=a.id AND t.configure=1) AS canConfigure
+       (rights_mode!='groups' AND admin) OR (rights_mode!='own' AND EXISTS(SELECT 1 FROM members m JOIN teams t ON m.team=t.name WHERE m.person=a.id AND t.admin=1)) AS canAdmin,
+       (rights_mode!='groups' AND configure) OR (rights_mode!='own' AND EXISTS(SELECT 1 FROM members m JOIN teams t ON m.team=t.name WHERE m.person=a.id AND t.configure=1)) AS canConfigure
        FROM accounts a WHERE id=?`,id) as (Person&{canAdmin:number;canConfigure:number})|null
     requireThat(row,'Sign in to continue',401)
     return {id:row.id,name:row.name,email:row.email,admin:!!row.canAdmin,configure:!!(row.canAdmin||row.canConfigure)}
@@ -104,8 +107,8 @@ export function save(s:Session):void{
     s.pending=s.notes.filter(n=>n.status==='pending'||n.status==='deferred').length
     const prev=s.revision++
     db.transaction(()=>{
-        const result=db.run('UPDATE sessions SET data=?,revision=?,summary=? WHERE id=? AND revision=?',[JSON.stringify(s),s.revision,JSON.stringify(summary(s)),s.id,prev])
-        requireThat(result.changes===1,'The recording changed. Compare versions before saving.',409)
+        db.run('UPDATE sessions SET data=?,revision=?,summary=? WHERE id=? AND revision=?',[JSON.stringify(s),s.revision,JSON.stringify(summary(s)),s.id,prev])
+        requireThat(get<{updated:number}>('SELECT changes() updated')?.updated===1,'The recording changed. Compare versions before saving.',409)
         catalog_session(db,s)
     })()
 }

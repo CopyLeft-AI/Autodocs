@@ -27,6 +27,7 @@ export interface ConvertedRecording {
     sourceReplayDuration: number
     replay: 'original' | 'reconstructed' | 'unavailable'
     originalAvailable: boolean
+    complete: boolean
     warnings: string[]
     unresolved: {table: string; legacyId: string; issue: string}[]
 }
@@ -240,7 +241,8 @@ export function convert_recording(input: SourceRecording): ConvertedRecording {
     session.kept = !!original && input.retainOriginal && input.policy.allowOriginal
     const replay = !session.recording.frames.some(frame => frame[1] === 'o' && frame[2].length) ? 'unavailable' :
         session.recording.reconstructed ? 'reconstructed' : 'original'
+    const complete = warnings.length === 0 && unresolved.length === 0
     if (replay === 'unavailable') warnings.push('No terminal recording is available')
-    return { session, original: session.kept ? original : null, sourceMedia: original || content || session.id, sourceReplayDuration, replay, originalAvailable: !!original,
+    return { session, original: session.kept ? original : null, sourceMedia: original || content || session.id, sourceReplayDuration, replay, originalAvailable: !!original, complete,
         warnings: [...new Set(warnings)], unresolved }
 }

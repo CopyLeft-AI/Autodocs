@@ -1,5 +1,22 @@
 # Historical AutoDocs sessions
 
+## PostgreSQL
+
+Leave PostgreSQL running while you change branches. Start AutoDocs from the repository root and sign in with your existing email and password.
+
+The first run imports accounts, recordings and annotations into a new schema within the old database. The import reads the old tables without writing to them. After the import, each version keeps its own changes.
+
+| [Server settings](operations.md) | Value |
+| --- | --- |
+| Connection | `AUTODOCS_DATABASE_URL` or `DATABASE_URL` |
+| Previous checkout | `autodocs-app/.env.local` or `autodocs-app/.env` |
+| Database privileges | Read legacy tables, create schema and tables, read and write `autodocs_studio` |
+| Password sign-in | Existing email and password |
+| Single sign-on | An administrator must configure the provider and enable account linking for users who signed in only through that provider. |
+| Missing recordings | If the original app saved only a summary, you can read it but cannot replay the terminal. |
+
+## Manual import into SQLite
+
 **Inputs** · Existing workspace with current accounts, stable source name, legacy JSON snapshot and an explicit account map
 
 | File | Contents |

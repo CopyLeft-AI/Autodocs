@@ -1,7 +1,12 @@
+import {db,postgres_url} from '../store'
 import type {Express} from 'express'
 import {port,origin} from '../settings'
 import {bootJobs} from '../analysis/jobs'
-export function serve(app:Express){
+export async function serve(app:Express):Promise<void>{
+    if(postgres_url){
+        const {connect_postgres}=await import('../storage/postgres')
+        await connect_postgres(db,postgres_url)
+    }
     const address=process.env.HOST||'127.0.0.1'
     const server=app.listen(port,address,()=>{
         bootJobs()

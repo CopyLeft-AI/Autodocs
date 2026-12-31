@@ -8,10 +8,11 @@ export interface MigrationOptions {
     source: string
     target: string
     includeShares: boolean
+    preserveShareRoles?: boolean
     retainOriginal: boolean
     policy: MigrationPolicy
 }
-export interface PlannedGrant { legacy: string; person: string }
+export interface PlannedGrant { legacy: string; person: string; role?: 'editor' }
 export interface PlanRecording extends ConvertedRecording {
     legacy: string
     originalOwner: string
@@ -119,7 +120,13 @@ export function plan_migration(source: LegacySource, mapping: ReadonlyMap<string
                 unresolved.push({ table: 'terminal_session_access', legacyId: `${legacy}/${share.user_id}`, issue: 'Historical grantor does not match the mapped owner' })
                 continue
             }
-            grants.push({ legacy: recipient.legacy, person: recipient.current })
+            if (options.preserveShareRoles && share.can_annotate != null && typeof share.can_annotate !== 'boolean') {
+                unresolved.push({ table: 'terminal_session_access', legacyId: `${legacy}/${share.user_id}`, issue: 'Historical share permission is invalid' })
+                continue
+            }
+            const grant: PlannedGrant = { legacy: recipient.legacy, person: recipient.current }
+            if (options.preserveShareRoles && share.can_annotate === true) grant.role = 'editor'
+            grants.push(grant)
             recipient.received++
         }
         const relationships = { layers: layers.get(legacy) ?? [], notes: annotations.get(legacy) ?? [], revisions: revisions.get(legacy) ?? [] }
@@ -134,7 +141,7 @@ export function plan_migration(source: LegacySource, mapping: ReadonlyMap<string
     const inputDigest = stable_digest({ version: 1, sourceHash, mapping: [...mapping.entries()].sort(([a], [b]) => a.localeCompare(b)), ...options })
     return { source: options.source, target: options.target, digest: inputDigest, sourceHash, inputCounts: source.inputCounts, retentionBlocked,
         accounts: [...accounts.values()], unresolved, recordings,
-        warnings: [options.includeShares ? 'Mapped historical shares are imported as view-only access' : 'Historical shares were excluded',
+        warnings: [options.includeShares ? (options.preserveShareRoles ? 'Mapped historical share permissions are preserved' : 'Mapped historical shares are imported as view-only access') : 'Historical shares were excluded',
             'Destination account and conflict checks run in the apply transaction',
             ...(retentionBlocked ? ['The workspace forbids retaining original recordings. This plan cannot be applied'] : [])],
         counts: { users: accounts.size, mapped: [...accounts.values()].filter(item => item.current).length, sessions: tables.terminal_sessions.length,
