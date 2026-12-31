@@ -1,0 +1,12 @@
+node_modules/
+dist/
+target/
+docs/
+.superpowers/
+.env*
+*.sqlite*
+.autodocs/
+coverage/
+*.log
+playwright-report/
+test-results/

@@ -6,6 +6,15 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Vue and PrimeVue recording library, timeline editor, interviews, comparisons and guide publishing
+- Rust terminal recorder, live invitations, file capture, hints and playback
+- Per-stage inference settings, ordered model history, job controls and usage diagnostics
+- Recording migration, review history, access groups and consent controls
+- [Terminal manual](cli/USAGE.md) and [six animated demonstrations](README.md)
+
+## Previous implementation before the rewrite
+
+### Added
 - Sliding windows over earlier answers: boundary detection (Model 0) sees its previous new/old verdicts, and annotation (Model 1) sees the id, depth and summary of earlier events. Both windows are sized from the context buffer (`AUTODOCS_CONTEXT_TOKENS`); Model 0's is `AUTODOCS_BOUNDARY_HISTORY` (auto: on for Cloud Temple, off for the fine-tuned local model) and makes boundary requests sequential while on.
 - Single sign-on: administrators enable and configure Google, Microsoft, GitHub, GitLab, Okta, Auth0, Keycloak, Amazon Cognito, LinkedIn, Discord and custom OpenID Connect providers (client ID, write-only encrypted client secret, provider fields, account policy) in a new administrator-only Settings "Single sign-on" tab. Enabled providers get buttons on the login and signup pages. See `autodocs-app/README.md`, "Single sign-on". Apply `autodocs-app/db/init/009_sso.sql` to existing databases; new optional variables `APP_BASE_URL`, `SSO_SECRET_KEY`, `SSO_ALLOW_INSECURE_HTTP`.
 - `npm test` (Bun) with unit tests for the single sign-on code, and the `jose` dependency.

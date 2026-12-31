@@ -1,2 +1,0 @@
-FROM debian:latest
-WORKDIR /root
