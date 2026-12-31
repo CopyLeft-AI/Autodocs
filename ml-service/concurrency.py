@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import heapq
 import itertools
+from time import monotonic
 
 from config import ServiceConfig, StepConfig, load_config
 from resources import is_local_step
@@ -48,14 +49,18 @@ class RequestLimiter:
         self._free = max(1, limit)
         self._waiting: list[tuple[int, int, asyncio.Future]] = []
         self._arrivals = itertools.count()
+        # Seconds that finished requests held a slot, for each priority.
+        self.seconds: dict[int, float] = {}
 
     @contextlib.asynccontextmanager
     async def slot(self, priority: int = BOUNDARY_PRIORITY):
         """Hold one request slot for the body of the `async with`."""
         await self._acquire(priority)
+        started = monotonic()
         try:
             yield
         finally:
+            self.seconds[priority] = self.seconds.get(priority, 0.0) + monotonic() - started
             self._release()
 
     async def _acquire(self, priority: int) -> None:

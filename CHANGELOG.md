@@ -69,6 +69,8 @@ All notable changes to this project are documented here, following
 - Failed or cancelled analyses can be deleted from their own panel.
 
 ### Fixed
+- The inference log tells each thing once: a new guess of the number of events is no progress, a finished request is one entry, and an error no longer stands there twice. An answer that was cut off at its limit is no error, because its complete lines are used.
+- The remaining time and the percentage of a local analysis use the measured speed of each step. Before, an analysis with slow labels could promise 45 minutes instead of many hours.
 - Annotations of recordings longer than 24 days could not be saved.
 - A label is no longer read from thinking that did not come to an end, where a model quotes the examples of its prompt. The question is asked again without thinking.
 - A command with very many steps has one name, and no groups that only come from the length of the list.

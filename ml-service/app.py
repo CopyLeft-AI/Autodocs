@@ -31,7 +31,7 @@ import model1
 import parser0
 import restructure
 from concurrency import MAX_PARALLEL_REQUESTS
-from job_metrics import estimate_remaining_seconds
+from job_metrics import estimate_remaining_seconds, live_percent
 from job_options import JobOptions, apply_options, models_used
 from job_runner import JobRunner
 from job_store import JobStore
@@ -96,6 +96,7 @@ async def with_live_fields(state: dict) -> dict:
     live = state["status"] in ("running", "paused")
     return {
         **state,
+        "percent": live_percent(state),
         "etaSeconds": estimate_remaining_seconds(state),
         "resources": await resource_sampler.sample() if live else None,
     }
