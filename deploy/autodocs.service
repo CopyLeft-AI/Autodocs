@@ -1,0 +1,22 @@
+[Unit]
+Description=AutoDocs web application and analysis scheduler
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/autodocs
+Environment=AUTODOCS_HOME=%h/.local/share/autodocs
+Environment=AUTODOCS_SIGNUP=closed
+EnvironmentFile=-%h/.config/autodocs/server.env
+ExecStart=%h/.bun/bin/bun src/api/server.ts
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+Slice=background-work.slice
+Nice=19
+IOSchedulingClass=idle
+CPUAffinity=0 1 2 6 7 8
+
+[Install]
+WantedBy=default.target

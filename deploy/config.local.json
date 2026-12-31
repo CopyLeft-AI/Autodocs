@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "processing": {
+    "remoteApiConcurrency": 4,
+    "maxConcurrentJobs": 2,
+    "inferenceLocation": "local"
+  },
+  "steps": {
+    "boundaries": {
+      "backend": "llamacpp",
+      "model": "model0",
+      "baseUrl": "http://127.0.0.1:8080",
+      "timeoutSeconds": 600,
+      "maxTokens": 32,
+      "contextSize": 8192
+    },
+    "annotate": {
+      "backend": "llamacpp",
+      "model": "model1",
+      "baseUrl": "http://127.0.0.1:8081",
+      "timeoutSeconds": 600,
+      "maxTokens": 2000,
+      "summaryWordLimit": 65,
+      "contextSize": 8192
+    }
+  }
+}
