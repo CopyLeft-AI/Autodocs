@@ -11,6 +11,7 @@
     "simulate": "bun scripts/simulate.ts",
     "check:migration": "bun scripts/check-migration.ts",
     "check:postgres": "bun scripts/check-postgres.ts",
+    "check:ollama": "bun scripts/check-ollama.ts",
     "migrate": "bun scripts/migrate.ts",
     "compatibility": "bun scripts/compatibility.ts",
     "check": "vue-tsc --noEmit",

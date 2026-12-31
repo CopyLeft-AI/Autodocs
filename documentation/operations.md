@@ -58,6 +58,8 @@ The invitation grants no shell access. Terminal output can contain secrets even 
 | --- | --- |
 | Manual annotation | Import without analysis → Annotate by hand |
 | Offline baseline | Use local rules |
+| Local browser test after build | Ollama · `qwen3:4b-instruct` · Chromium · `bun run check:ollama` |
+| Qwen3 Instruct via Ollama | Model 0 → Use the raw completions endpoint → Off |
 | Provider selection | Settings → separate boundary and annotation configurations |
 | Supported model interfaces | Ollama, llama.cpp, Cloud Temple, OpenAI-compatible chat |
 | Context available for input | Context size minus response and enabled thinking budgets |
