@@ -426,6 +426,11 @@ fn open_without_links(path: &Path) -> io::Result<File> {
         let mut flags = libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK;
         if components.peek().is_some() {
             flags |= libc::O_DIRECTORY;
+            // Traversal needs search permission, even on a directory we cannot list.
+            #[cfg(target_os = "linux")]
+            {
+                flags |= libc::O_PATH;
+            }
         }
         // Open each component relative to the already-open parent. This also
         // rejects an intermediate directory replaced by a symlink.

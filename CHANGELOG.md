@@ -13,6 +13,9 @@ All notable changes to this project are documented here, following
 - [Terminal manual](cli/USAGE.md) and [six animated demonstrations](README.md)
 - [PostgreSQL storage and automatic account, recording and annotation import](documentation/migration.md)
 
+### Fixed
+- Linux terminal recording under directories with traversal permission only
+
 ## Previous implementation before the rewrite
 
 ### Added
