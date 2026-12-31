@@ -57,6 +57,7 @@ class AnswerTooLong(RuntimeError):
     def __init__(self, partial: str = "") -> None:
         super().__init__("llama.cpp response exceeded max_tokens")
         self.partial = partial.rsplit("</think>", 1)[-1]
+        self.thinking_ended = "</think>" in partial
 
 
 async def chat_completion(

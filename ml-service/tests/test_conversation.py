@@ -619,3 +619,30 @@ def test_the_prompt_after_an_interrupted_command_begins_after_the_sign_for_the_k
         "<user_input>[Ctrl+C]</user_input>", "<system_output>^C\n</system_output>", "<system_output>box:~# </system_output>"])
     assert [(line.start, line.text) for line in lines] == [
         (0, "box:~# "), (1, "apt update[Enter]"), (2, "0% [Working]"), (3, "[Ctrl+C]"), (5, "box:~# ")]
+
+
+def test_a_label_is_never_taken_from_unfinished_thinking(monkeypatch):
+    """While thinking, a model quotes the examples of the prompt. They are no answer."""
+    quoted = 'The example says {"annotation": "Delete the wrong \'g\'", "depth": 0}, but here'
+    asked = []
+
+    async def fake(client, instruction, step, **_):
+        asked.append(step.allow_thinking)
+        if step.allow_thinking:
+            raise AnswerTooLong(quoted)
+        return '{"annotation": "Move down one line in less", "depth": 1}'
+
+    monkeypatch.setattr(model1, "generate", fake)
+    step = StepConfig(step="annotate", backend="llamacpp", model="m", base_url="http://llama.test", prompt_style="conversation", allow_thinking=True)
+
+    def label(xml):
+        asked.clear()
+        return asyncio.run(model1.annotate_one([model1.Event(0, xml, 0, "")], 0, None, step))
+
+    assert label("<event><user_input>[Down]</user_input></event>") == {"depth": 1, "summary": "Move down one line in less"}
+    assert asked == [True, False]
+    # What a program shows closes nothing, whatever the model says.
+    assert label("<event><system_output>(END)</system_output></event>")["depth"] == 0
+    # A label after the thinking counts, also when the model goes on writing.
+    error = AnswerTooLong('hm {"annotation": "a", "depth": 0}</think>{"annotation": "Quit less", "depth": 1} and')
+    assert error.thinking_ended and "Quit" in error.partial

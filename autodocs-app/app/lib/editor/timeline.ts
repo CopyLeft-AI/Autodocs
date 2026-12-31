@@ -87,6 +87,63 @@ export function skipInactivity(events: CastEvent[], timeMs: number, direction: 1
   return resumes.findLast((time) => time < timeMs - 500) ?? 0;
 }
 
+export interface Pause { startMs: number; endMs: number }
+
+/** The times of at least `threshold` in which nothing happened, also before the first and after the last event. */
+export function findPauses(events: Pick<CastEvent, 'timeMs'>[], durationMs: number, threshold = INACTIVITY_MS): Pause[] {
+  const pauses: Pause[] = [];
+  let before = 0;
+  for (const timeMs of [...events.map((event) => event.timeMs), durationMs]) {
+    if (timeMs - before >= threshold) pauses.push({ startMs: before, endMs: timeMs });
+    before = Math.max(before, timeMs);
+  }
+  return pauses;
+}
+
+/** How much of a range is pause. */
+export const pausedTime = (pauses: Pause[], startMs: number, endMs: number): number =>
+  pauses.reduce((total, pause) => total + Math.max(0, Math.min(endMs, pause.endMs) - Math.max(startMs, pause.startMs)), 0);
+
+export interface TimeScale {
+  /** Length of the axis. */
+  durationMs: number;
+  toView: (timeMs: number) => number;
+  toReal: (viewMs: number) => number;
+}
+
+/** An axis on which each pause takes only a short stretch, so that months of waiting do not hide minutes of work. */
+export function shortenPauses(pauses: Pause[], durationMs: number): TimeScale {
+  const active = durationMs - pausedTime(pauses, 0, durationMs);
+  const short = Math.max(2000, active * 0.05);
+  // Corner points of the axis: between two of them it is even.
+  const corners = [{ real: 0, view: 0 }];
+  const add = (real: number, length: number) => corners.push({ real, view: corners.at(-1)!.view + length });
+  for (const pause of pauses) {
+    add(pause.startMs, pause.startMs - corners.at(-1)!.real);
+    add(pause.endMs, Math.min(short, pause.endMs - pause.startMs));
+  }
+  add(durationMs, durationMs - corners.at(-1)!.real);
+  const convert = (from: 'real' | 'view', to: 'real' | 'view') => (value: number): number => {
+    const next = Math.max(1, corners.findIndex((corner) => corner[from] >= value));
+    const [a, b] = value > corners.at(-1)![from] ? [corners.at(-1)!, null] : [corners[next - 1], corners[next]];
+    if (!b || b[from] === a[from]) return a[to] + (value - a[from]);
+    return a[to] + ((value - a[from]) / (b[from] - a[from])) * (b[to] - a[to]);
+  };
+  return { durationMs: corners.at(-1)!.view, toView: convert('real', 'view'), toReal: convert('view', 'real') };
+}
+
+/** "171 d 2 h", "2 min 5 s": enough to see how long somebody was away. */
+export function formatPause(milliseconds: number): string {
+  const seconds = Math.round(milliseconds / 1000);
+  const units: Array<[string, number]> = [['d', 86_400], ['h', 3600], ['min', 60], ['s', 1]];
+  const found = units.findIndex(([, size]) => seconds >= size);
+  const first = found < 0 ? units.length - 1 : found;
+  return units.slice(first, first + 2)
+    .map(([name, size], index) => ({ name, count: Math.floor((index === 0 ? seconds : seconds % units[first][1]) / size) }))
+    .filter(({ count }, index) => index === 0 || count > 0)
+    .map(({ name, count }) => `${count} ${name}`).join(' ');
+}
+
 /** The next or previous annotation start or end around `timeMs`. */
 export function neighbourKeyframe(annotations: Annotation[], timeMs: number, direction: 1 | -1): number | null {
   const frames = [...new Set(annotations.flatMap((annotation) => [annotation.startMs, annotation.endMs]))].sort((a, b) => a - b);
@@ -107,15 +164,17 @@ export function annotationAt(annotations: Annotation[], layerId: string, timeMs:
 
 /** Split overlapping annotations of one layer onto separate lines, branches above what they hold. */
 export function stackLanes(annotations: Annotation[]): { lanes: Map<string, number>; count: number } {
-  const ends: number[] = [];
+  const last: Annotation[] = [];
   const lanes = new Map<string, number>();
   for (const annotation of [...annotations].sort(compareInTree)) {
-    let lane = ends.findIndex((end) => end < annotation.startMs);
-    if (lane < 0) lane = ends.length;
-    ends[lane] = annotation.endMs;
+    // Steps of the same millisecond stay in one line. A branch keeps its line for itself until it ends.
+    let lane = last.findIndex((before) => before.endMs < annotation.startMs
+      || (before.endMs === annotation.startMs && (before.depth != null || annotation.endMs > before.endMs)));
+    if (lane < 0) lane = last.length;
+    last[lane] = annotation;
     lanes.set(annotation.id, lane);
   }
-  return { lanes, count: Math.max(1, ends.length) };
+  return { lanes, count: Math.max(1, last.length) };
 }
 
 /** Layers in display order. */

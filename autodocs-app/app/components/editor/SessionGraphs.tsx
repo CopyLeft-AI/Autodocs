@@ -4,7 +4,7 @@ import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Annotation } from '@/app/lib/annotations/types';
 import { actorOf, findNode, goalMap, keyTimesOf, snake } from '@/app/lib/editor/graph';
-import { formatTime } from '@/app/lib/editor/timeline';
+import { findPauses, formatPause, formatTime, pausedTime } from '@/app/lib/editor/timeline';
 import { buildTree, countErrors, countLeaves } from '@/app/lib/editor/tree';
 import type { CastEvent } from '@/app/lib/cast/parse';
 import { ErrorCount, MARK_STYLES, MarkBadge } from './MarkBadge';
@@ -125,6 +125,11 @@ function Legend({ kinds }: { kinds: (keyof typeof KINDS)[] }) {
 export function GoalMap({ annotations, events, selectedId, onSelect }: GraphProps & { events: CastEvent[] }) {
   const tree = useMemo(() => buildTree(annotations), [annotations]);
   const keyTimes = useMemo(() => keyTimesOf(events), [events]);
+  const pauses = useMemo(() => findPauses(events, events.at(-1)?.timeMs ?? 0), [events]);
+  const timeText = ({ startMs, endMs }: Annotation) => {
+    const paused = pausedTime(pauses, startMs, endMs);
+    return formatTime(endMs - startMs - paused, true) + (paused > 0 ? ` and ${formatPause(paused)} pause` : '');
+  };
   const all = useMemo(() => goalMap(tree, keyTimes), [tree, keyTimes]);
   // What the reader opened or closed; everything else follows the number of boxes.
   const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(new Map());
@@ -170,7 +175,7 @@ export function GoalMap({ annotations, events, selectedId, onSelect }: GraphProp
               <li key={annotation.id} className={`absolute flex overflow-hidden rounded-lg border ${KINDS.branch.className} ${isSelected ? 'ring-2 ring-primary' : ''}`} style={{ left: left(column), top: top(row), width: BOX.width, height: BOX.height }}>
                 <button type="button" onClick={() => onSelect(annotation)} aria-current={isSelected} title={annotation.text} className="flex min-w-0 flex-1 flex-col justify-center px-2.5 text-left hover:bg-accent/60">
                   <span className="line-clamp-2 text-sm font-medium leading-tight">{name}</span>
-                  <span className="block text-[11px] text-muted-foreground">{steps(count)}, {formatTime(annotation.endMs - annotation.startMs, true)} <ErrorCount count={errors} /></span>
+                  <span className="block text-[11px] text-muted-foreground">{steps(count)}, {timeText(annotation)} <ErrorCount count={errors} /></span>
                 </button>
                 {inside > 0 && (
                   <button type="button" onClick={() => setChosen(new Map(chosen).set(annotation.id, !isOpen))} aria-expanded={isOpen} aria-label={toggleLabel} title={toggleLabel} className="flex w-9 shrink-0 items-center justify-center border-l border-inherit text-xs hover:bg-accent/60">

@@ -512,7 +512,11 @@ async def annotate_one(
     thinking = step.allow_thinking or step.backend != "llamacpp"
     base_tokens = estimate_tokens(instruction_for(step, make_flush_package(events, upto), thinking))
     budget = history_budget(base_tokens, step.output_tokens)
-    for attempt_budget in dict.fromkeys([budget, budget // 2, budget // 5, 0]):
+    # When the thinking takes the whole answer, the same question is asked once more without it.
+    attempts = [(size, thinking) for size in dict.fromkeys([budget, budget // 2, budget // 5, 0])]
+    while attempts:
+        attempt_budget, thinking = attempts.pop(0)
+        step = replace(step, allow_thinking=step.allow_thinking and thinking)
         pkg = make_flush_package(events, upto, neighbor_budget_tokens=attempt_budget)
         instr = instruction_for(step, pkg, thinking)
         try:
@@ -533,6 +537,10 @@ async def annotate_one(
             if not conversation:
                 raise
             invalid_response_seen = True
+            if thinking and not error.thinking_ended:
+                # There is no answer yet. While thinking, a model also quotes the examples of the prompt.
+                attempts = [(size, False) for size in dict.fromkeys([attempt_budget, *(size for size, _ in attempts)])]
+                continue
             # Models sometimes give the label and then keep writing.
             if parse_depth_summary_pairs(error.partial):
                 text = error.partial
@@ -561,6 +569,8 @@ async def annotate_one(
         return None
     depth, ann = pairs[0]
     target_idx = pkg["target_idxs"][0]
+    if conversation and "<user_input" not in events[target_idx].xml:
+        depth = 0  # Only an input opens or closes a program. The prompt says so too.
     events[target_idx].depth_xml = depth
     events[target_idx].summary_xml = ann
     return {"depth": depth, "summary": ann}

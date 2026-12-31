@@ -314,6 +314,47 @@ def test_a_goal_that_is_one_command_is_one_branch(monkeypatch):
         (1, 2, "Read the lists"), (4, 9, "Upgrade"), (6, 7, "Agree to continue")]
 
 
+def pager(rounds, keys=" "):
+    """A command that opens a pager, in which the person goes on page by page."""
+    rows = ["bash|$ |Wait", "|[Up]show log\n|Recall the previous command", "less|page 0\n:|Show the log"]
+    for n in range(rounds):
+        rows += [f"|{keys}|Move forward one page", f"less|page {n}\n:|Show the log"]
+    return session(*rows, "|b|Move back one page", "less|page 7\n:|Show the log", "|q|Quit less", "bash|$ |Wait")
+
+
+def test_the_same_input_again_and_again_is_one_line_in_the_list():
+    units = branches.leaf_steps(pager(30))[1:-1]
+    joined = branches.join_repeats(units)
+    assert [(step.first, step.last) for step in joined] == [(1, 1), (2, 2), (3, 62), (63, 63), (64, 64), (65, 65)]
+    assert joined[2].summary == "30 times in a row: Move forward one page. The program each time: Show the log"
+    assert branches.join_repeats(branches.leaf_steps(pager(2))) == branches.leaf_steps(pager(2))
+
+
+def test_a_long_command_gets_one_name_and_no_groups_by_accident(monkeypatch):
+    asked = []
+
+    async def fake(client, prompt, step, **_):
+        asked.append(prompt)
+        count = len(re.findall(r"^\d+\. ", prompt.rpartition("### STEPS")[2], re.M))
+        if "### THE COMMAND\nperson" in prompt:
+            return f"Read the log page by page: 101 to {100 + count}\nGo forward to the end: 103 to 103\nNothing: 102 to 102"
+        return "Look for errors: 101 to 101"
+
+    monkeypatch.setattr(branches, "complete", fake)
+
+    async def run(events):
+        return [(b.first, b.last, b.summary) async for b in branches.find_branches(events, None, STEP)]
+
+    assert asyncio.run(run(pager(60))) == [(1, 125, "Look for errors"), (3, 122, "Go forward to the end")]
+    assert len(asked) == 2
+    # Different keys each time: the list is long and is asked for in parts. The name of a part is no group.
+    asked.clear()
+    mixed = session("bash|$ |Wait", "|less a\n|Open a", "less|a\n:|Show", *(row for n in range(45) for row in (f"|{'fb'[n % 2]}|Move", "less|a\n:|Show")), "bash|$ |Wait")
+    found = asyncio.run(run(mixed))
+    assert len(asked) > 2
+    assert not any(last - first > 40 and first > 1 for first, last, _ in found), found
+
+
 def run_job(tmp_path, monkeypatch, group_response):
     from test_conversation import SESSION, recording
     monkeypatch.setenv("LLM_BACKEND", "llamacpp")

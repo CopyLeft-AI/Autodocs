@@ -1,12 +1,13 @@
 "use client";
 
 import { mdiCursorDefault, mdiMagnifyPlusOutline, mdiPan, mdiSelectDrag } from '@mdi/js';
-import { IconArrowDown, IconArrowUp, IconArrowsHorizontal, IconMinus, IconPencil, IconPlus, IconTrash } from '@tabler/icons-react';
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { IconArrowDown, IconArrowUp, IconArrowsHorizontal, IconClockPause, IconMinus, IconPencil, IconPlus, IconTrash } from '@tabler/icons-react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { MdiIcon } from '@/app/components/MdiIcon';
 import { provenanceLabel, provenanceOf, type Annotation, type AnnotationLayer } from '@/app/lib/annotations/types';
+import type { CastEvent } from '@/app/lib/cast/parse';
 import { isLiveId } from '@/app/lib/editor/live';
-import { clamp, constrainViewport, fitViewport, follow, formatTime, pixelToTime, rulerTicks, stackLanes, timeToPixel, zoomAt, type Viewport } from '@/app/lib/editor/timeline';
+import { clamp, constrainViewport, findPauses, fitViewport, follow, formatPause, formatTime, pixelToTime, rulerTicks, shortenPauses, stackLanes, timeToPixel, zoomAt, type Viewport } from '@/app/lib/editor/timeline';
 import { PROVENANCE_STYLES } from './provenance';
 
 export type TimelineMode = 'cursor' | 'select' | 'pan' | 'zoom';
@@ -20,8 +21,10 @@ const MODES: Array<{ id: TimelineMode; label: string; icon: string }> = [
 
 const LANE_HEIGHT = 26;
 const LABEL_WIDTH = 190;
+const PLAIN = { toView: (timeMs: number) => timeMs, toReal: (viewMs: number) => viewMs };
 
 interface TimelineProps {
+  events: CastEvent[];
   durationMs: number;
   timeMs: number;
   isPlaying: boolean;
@@ -50,9 +53,19 @@ interface Drag {
   annotation?: Annotation;
 }
 
-/** Layers of annotations on a zoomable time axis, with the playhead and the A-E range. */
+/**
+ * Layers of annotations on a zoomable time axis, with the playhead and the A-E range.
+ * Everything outside talks in times of the recording. Only the axis can shorten pauses.
+ */
 export function Timeline(properties: TimelineProps) {
-  const { durationMs, timeMs, isPlaying, layers, annotations, activeLayerId, selectedId, rangeA, rangeB, readOnly } = properties;
+  const { events, timeMs, isPlaying, layers, annotations, activeLayerId, selectedId, rangeA, rangeB, readOnly } = properties;
+  const pauses = useMemo(() => findPauses(events, properties.durationMs), [events, properties.durationMs]);
+  const shortened = useMemo(() => shortenPauses(pauses, properties.durationMs), [pauses, properties.durationMs]);
+  // Short pauses help when somebody was away for most of the recording; the button overrules this.
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const isShort = pauses.length > 0 && (chosen ?? shortened.durationMs < properties.durationMs / 2);
+  const scale = isShort ? shortened : PLAIN;
+  const durationMs = isShort ? shortened.durationMs : properties.durationMs;
   const [mode, setMode] = useState<TimelineMode>('cursor');
   const [width, setWidth] = useState(800);
   const [view, setView] = useState<Viewport | null>(null);
@@ -64,8 +77,10 @@ export function Timeline(properties: TimelineProps) {
   const stored = layers.filter((layer) => !isLiveId(layer.id)).length;
   const drag = useRef<Drag | null>(null);
   const current = view ?? fitViewport(durationMs, width);
-  const latest = useRef({ current, durationMs, width });
-  useEffect(() => { latest.current = { current, durationMs, width }; });
+  const latest = useRef({ current, durationMs, width, scale });
+  useEffect(() => { latest.current = { current, durationMs, width, scale }; });
+  const pixelAt = (time: number) => timeToPixel(current, scale.toView(time));
+  const timeAt = (pixel: number) => Math.round(clamp(scale.toReal(clamp(pixelToTime(current, pixel), 0, durationMs)), 0, properties.durationMs));
 
   useEffect(() => {
     const element = track.current;
@@ -92,7 +107,7 @@ export function Timeline(properties: TimelineProps) {
   useEffect(() => {
     if (drag.current) return;
     const state = latest.current;
-    const next = follow(state.current, timeMs, state.durationMs, state.width);
+    const next = follow(state.current, state.scale.toView(timeMs), state.durationMs, state.width);
     if (next !== state.current) setView(next);
   }, [timeMs, isPlaying]);
 
@@ -109,7 +124,7 @@ export function Timeline(properties: TimelineProps) {
   }, []);
 
   const pixelOf = (event: { clientX: number }) => event.clientX - (track.current?.getBoundingClientRect().left ?? 0);
-  const timeOf = (event: { clientX: number }) => Math.round(clamp(pixelToTime(current, pixelOf(event)), 0, durationMs));
+  const timeOf = (event: { clientX: number }) => timeAt(pixelOf(event));
 
   const begin = (event: ReactPointerEvent, kind: Drag['kind'], annotation?: Annotation) => {
     if (event.button !== 0) return;
@@ -128,10 +143,11 @@ export function Timeline(properties: TimelineProps) {
 
   const draggedRange = (state: Drag, event: { clientX: number }) => {
     const annotation = state.annotation!;
-    const shift = Math.round(((pixelOf(event) - state.originPixel) / current.pixelsPerSecond) * 1000);
-    if (state.kind === 'start') return { id: annotation.id, startMs: clamp(annotation.startMs + shift, 0, annotation.endMs), endMs: annotation.endMs };
-    if (state.kind === 'end') return { id: annotation.id, startMs: annotation.startMs, endMs: clamp(annotation.endMs + shift, annotation.startMs, durationMs) };
-    const moved = clamp(shift, -annotation.startMs, Math.max(0, durationMs - annotation.endMs));
+    // Where an edge is now, moved by as many pixels as the pointer.
+    const shifted = (time: number) => timeAt(pixelAt(time) + pixelOf(event) - state.originPixel);
+    if (state.kind === 'start') return { id: annotation.id, startMs: clamp(shifted(annotation.startMs), 0, annotation.endMs), endMs: annotation.endMs };
+    if (state.kind === 'end') return { id: annotation.id, startMs: annotation.startMs, endMs: clamp(shifted(annotation.endMs), annotation.startMs, properties.durationMs) };
+    const moved = clamp(shifted(annotation.startMs) - annotation.startMs, -annotation.startMs, Math.max(0, properties.durationMs - annotation.endMs));
     return { id: annotation.id, startMs: annotation.startMs + moved, endMs: annotation.endMs + moved };
   };
 
@@ -141,7 +157,7 @@ export function Timeline(properties: TimelineProps) {
     if (state.kind === 'seek') properties.onSeek(timeOf(event));
     else if (state.kind === 'pan') setView(constrainViewport({ ...state.originView, startMs: state.originView.startMs - ((pixelOf(event) - state.originPixel) / current.pixelsPerSecond) * 1000 }, durationMs, width));
     else if (state.kind === 'range') {
-      const origin = Math.round(clamp(pixelToTime(current, state.originPixel), 0, durationMs));
+      const origin = timeAt(state.originPixel);
       properties.onRange(Math.min(origin, timeOf(event)), Math.max(origin, timeOf(event)));
     } else if (Math.abs(pixelOf(event) - state.originPixel) > 3) setPreview(draggedRange(state, event));
   };
@@ -156,7 +172,7 @@ export function Timeline(properties: TimelineProps) {
     setPreview(null);
   };
 
-  const zoomButton = (factor: number) => setView(zoomAt(current, clamp(timeToPixel(current, timeMs), 0, width), factor, durationMs, width));
+  const zoomButton = (factor: number) => setView(zoomAt(current, clamp(pixelAt(timeMs), 0, width), factor, durationMs, width));
 
   useEffect(() => { keyZoom.current = zoomButton; });
 
@@ -167,7 +183,7 @@ export function Timeline(properties: TimelineProps) {
   };
 
   const marker = (time: number | null, colour: string, label: string) => time !== null && (
-    <div className="pointer-events-none absolute inset-y-0 z-20" style={{ left: timeToPixel(current, time) }}>
+    <div className="pointer-events-none absolute inset-y-0 z-20" style={{ left: pixelAt(time) }}>
       <div className={`h-full w-0.5 ${colour}`} />
       <span className={`absolute top-0 left-0.5 rounded-sm px-1 text-[10px] font-bold text-black ${colour}`}>{label}</span>
     </div>
@@ -189,6 +205,12 @@ export function Timeline(properties: TimelineProps) {
         <button type="button" className={iconButton} title="Zoom out (-)" aria-label="Zoom out" onClick={() => zoomButton(0.5)}><IconMinus size={16} /></button>
         <button type="button" className={iconButton} title="Zoom in (+)" aria-label="Zoom in" onClick={() => zoomButton(2)}><IconPlus size={16} /></button>
         <button type="button" className={iconButton} title="Show the whole recording" aria-label="Show the whole recording" onClick={() => setView(null)}><IconArrowsHorizontal size={16} /></button>
+        {pauses.length > 0 && (
+          <button type="button" aria-pressed={isShort} title="Draw long pauses short, so that the work between them has room" onClick={() => { setChosen(!isShort); setView(null); }}
+            className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-xs ${isShort ? 'border-primary bg-primary/15' : 'border-border hover:bg-accent'}`}>
+            <IconClockPause size={14} /> Short pauses
+          </button>
+        )}
         <span className="text-[11px] text-muted-foreground">Ctrl + wheel zooms, Shift + wheel scrolls</span>
         {!readOnly && (
           <button type="button" onClick={properties.onAddLayer} className="ml-auto inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs hover:bg-accent">
@@ -233,12 +255,23 @@ export function Timeline(properties: TimelineProps) {
         <div ref={track} onPointerDown={pressBackground} onPointerMove={move} onPointerUp={release} onPointerCancel={() => { drag.current = null; setPreview(null); }}
           className={`relative min-w-0 flex-1 touch-none select-none overflow-hidden ${mode === 'pan' ? 'cursor-grab' : mode === 'zoom' ? 'cursor-zoom-in' : mode === 'select' ? 'cursor-crosshair' : 'cursor-default'}`}>
           <div className="relative h-6 border-b border-border">
-            {rulerTicks(current, width).map((tick) => (
+            {rulerTicks(current, width).map((tick) => ({ tick, time: Math.round(scale.toReal(tick)) })).filter(({ time }) => !isShort || !pauses.some((pause) => pause.startMs < time && time < pause.endMs)).map(({ tick, time }) => (
               <span key={tick} className="absolute top-0 h-full border-l border-border pl-1 font-mono text-[10px] leading-6 text-muted-foreground" style={{ left: timeToPixel(current, tick) }}>
-                {formatTime(tick, tick % 1000 !== 0)}
+                {formatTime(time, current.pixelsPerSecond > 90)}
               </span>
             ))}
           </div>
+          {isShort && pauses.map((pause) => {
+            const left = pixelAt(pause.startMs);
+            const long = pixelAt(pause.endMs) - left;
+            if (left > width || left + long < 0) return null;
+            return (
+              <div key={pause.startMs} title={`Nothing happened for ${formatPause(pause.endMs - pause.startMs)}`} data-pause
+                className="pointer-events-none absolute inset-y-0 z-10 overflow-hidden border-x border-dashed border-muted-foreground/60 bg-[repeating-linear-gradient(135deg,transparent_0_5px,rgb(148_163_184/0.22)_5px_7px)]" style={{ left, width: long }}>
+                {long > 34 && <span className="absolute top-0 left-0 bg-card px-1 text-[10px] leading-6 whitespace-nowrap text-muted-foreground">{formatPause(pause.endMs - pause.startMs)}</span>}
+              </div>
+            );
+          })}
           {layers.map((layer) => {
             const own = annotations.filter((entry) => entry.layerId === layer.id);
             const { lanes, count } = stackLanes(own);
@@ -247,8 +280,8 @@ export function Timeline(properties: TimelineProps) {
                 className={`relative border-b border-border/60 ${layer.id === activeLayerId ? 'bg-primary/10' : ''}`}>
                 {own.map((annotation) => {
                   const shown = preview?.id === annotation.id ? preview : annotation;
-                  const left = timeToPixel(current, shown.startMs);
-                  const blockWidth = Math.max(4, timeToPixel(current, shown.endMs) - left);
+                  const left = pixelAt(shown.startMs);
+                  const blockWidth = Math.max(4, pixelAt(shown.endMs) - left);
                   if (left > width || left + blockWidth < 0) return null;
                   const style = PROVENANCE_STYLES[provenanceOf(annotation)];
                   const selected = annotation.id === selectedId;
@@ -280,11 +313,11 @@ export function Timeline(properties: TimelineProps) {
             );
           })}
           {rangeA !== null && rangeB !== null && rangeB > rangeA && (
-            <div className="pointer-events-none absolute inset-y-0 bg-white/10" style={{ left: timeToPixel(current, rangeA), width: timeToPixel(current, rangeB) - timeToPixel(current, rangeA) }} />
+            <div className="pointer-events-none absolute inset-y-0 bg-white/10" style={{ left: pixelAt(rangeA), width: pixelAt(rangeB) - pixelAt(rangeA) }} />
           )}
           {marker(rangeA, 'bg-red-400', 'A')}
           {marker(rangeB, 'bg-green-400', 'E')}
-          <div className="pointer-events-none absolute inset-y-0 z-30 w-0.5 bg-amber-300" style={{ left: timeToPixel(current, timeMs) }} />
+          <div className="pointer-events-none absolute inset-y-0 z-30 w-0.5 bg-amber-300" style={{ left: pixelAt(timeMs) }} />
         </div>
       </div>
     </section>

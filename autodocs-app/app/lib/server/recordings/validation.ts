@@ -3,7 +3,8 @@ import { isMark, isProgram, type AnnotationChanges, type AnnotationInput } from 
 import { RequestError } from './errors';
 
 const MAX_TEXT = 20_000;
-const MAX_MS = 2_000_000_000;
+/** 31 years: a recording can run for months. */
+const MAX_MS = 1_000_000_000_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const FIELDS: { [Key in keyof AnnotationInput]: (value: unknown) => boolean } = {

@@ -24,7 +24,8 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-const MAX_MS = 2_000_000_000;
+/** 31 years: a recording can run for months. */
+const MAX_MS = 1_000_000_000_000;
 
 /** The database refuses NUL characters in text. */
 const withoutNul = (value: string): string => value.replaceAll('\u0000', '');

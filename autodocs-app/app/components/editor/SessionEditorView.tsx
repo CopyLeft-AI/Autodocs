@@ -12,6 +12,7 @@ import { Modal } from '@/app/components/Modal';
 import { UploadProgressPanel } from '@/app/components/UploadProgressPanel';
 import type { Annotation } from '@/app/lib/annotations/types';
 import { messageOf, request } from '@/app/lib/editor/api';
+import type { CastEvent } from '@/app/lib/cast/parse';
 import { isLiveId, layerToOpen, liveKey, liveTimelines, savedCounterpart } from '@/app/lib/editor/live';
 import { forgetSession, readResumePoint, saveResumePoint } from '@/app/lib/editor/resume';
 import { commandFor, isTypingTarget, type Command } from '@/app/lib/editor/shortcuts';
@@ -36,6 +37,8 @@ import { Transport, type TransportActions } from './Transport';
 
 type Tab = 'annotation' | 'tree' | 'content' | 'history';
 type View = 'replay' | 'events' | 'goals' | 'tools';
+/** One and the same empty list, so that nothing is calculated again while the recording loads. */
+const NO_EVENTS: CastEvent[] = [];
 const VIEWS: [View, string][] = [['replay', 'Replay'], ['events', 'Event graph'], ['goals', 'Goal map'], ['tools', 'Steps per tool']];
 const TABS: Array<[Tab, string]> = [['annotation', 'Annotation'], ['tree', 'Tree'], ['content', 'Content'], ['history', 'History']];
 const headerButton = 'inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-accent';
@@ -408,7 +411,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
       </div>
 
       <Transport playback={playback} durationMs={durationMs} rangeA={rangeA} rangeB={rangeB} readOnly={readOnly} seeking={seeking} actions={transport} />
-      <Timeline durationMs={durationMs} timeMs={timeMs} isPlaying={playback.isPlaying} layers={shownLayers} annotations={shownAnnotations} activeLayerId={layerId} selectedId={selectedId}
+      <Timeline events={recording?.events ?? NO_EVENTS} durationMs={durationMs} timeMs={timeMs} isPlaying={playback.isPlaying} layers={shownLayers} annotations={shownAnnotations} activeLayerId={layerId} selectedId={selectedId}
         rangeA={rangeA} rangeB={rangeB} readOnly={readOnly} onSeek={seek} onSelect={select}
         onRange={(startMs, endMs) => { setSelectedId(null); setRangeA(startMs); setRangeB(endMs); }}
         onActivateLayer={setLayerId}

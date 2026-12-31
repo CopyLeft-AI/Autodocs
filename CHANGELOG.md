@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- The timeline can draw long pauses short ("Short pauses"), and does so by itself when somebody was away for most of the recording. The Goal map names pauses separately from the time of the work.
 - Prompt style `conversation` (Settings, "How models read recordings", or `AUTODOCS_PROMPT_STYLE`): Model 0 reads many lines of a recording at once and names where each turn of the conversation begins, instead of judging every key press; there are no fixed kinds of events. Model 1 gets a matching prompt with the same beginning, and neither model sees colors and cursor movements. The rules are plain text files in `ml-service/prompts`. The default stays `trained`, the prompts of the fine-tuned Model 0.
 - The annotations of a running analysis appear as they are made in the whole editor: as a timeline of their own ("AI, running"), in the List and in the Annotation tab, not only in the progress box. When the result is saved, the editor stays on it. A session opens on a timeline that has annotations.
 - The Inference Inspector also works while the analysis is still running, for the person who started it.
@@ -66,6 +67,9 @@ All notable changes to this project are documented here, following
 - Failed or cancelled analyses can be deleted from their own panel.
 
 ### Fixed
+- Annotations of recordings longer than 24 days could not be saved.
+- A label is no longer read from thinking that did not come to an end, where a model quotes the examples of its prompt. The question is asked again without thinking.
+- A command with very many steps has one name, and no groups that only come from the length of the list.
 - The "Continue where you left off" link no longer shows another account's recording to the next person using the same browser.
 - A recording whose file name still contains an unrun `date +%s` is titled with its recording time instead of the command text (applies to new uploads). Long titles wrap inside window headers.
 - Recordings without a `.cast` extension, in asciicast v3 format or with a cut-off last line can be uploaded.

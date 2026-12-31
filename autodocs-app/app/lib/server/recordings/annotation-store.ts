@@ -6,7 +6,8 @@ import type { AnalysisModels } from '@/app/lib/annotations/analysis';
 import type { PortableAnnotation, PortableLayer } from '@/app/lib/annotations/librecode';
 import type { Annotation, AnnotationLayer, AnnotationOrigin } from '@/app/lib/annotations/types';
 
-export const ANNOTATION_COLUMNS = `id, layer_id AS "layerId", start_ms AS "startMs", end_ms AS "endMs", text, depth, mark, program, origin,
+// The driver returns BIGINT as text and float8 as a number, which is exact for these times.
+export const ANNOTATION_COLUMNS = `id, layer_id AS "layerId", start_ms::float8 AS "startMs", end_ms::float8 AS "endMs", text, depth, mark, program, origin,
   author_name AS "authorName", ai_backend AS "aiBackend", ai_model AS "aiModel",
   boundary_backend AS "boundaryBackend", boundary_model AS "boundaryModel",
   edited_by_name AS "editedByName", edited_at AS "editedAt", version, created_at AS "createdAt"`;
@@ -70,7 +71,7 @@ export async function insertAnnotatedLayer(client: PoolClient, sessionId: string
     `INSERT INTO annotations (terminal_session_id, layer_id, start_ms, end_ms, text, depth, mark, program, origin, author_name,
                               ai_backend, ai_model, boundary_backend, boundary_model, ai_event_index, ai_job_id)
      SELECT $1, $2, r.start_ms, r.end_ms, r.text, r.depth, r.mark, r.program, $3, r.author_name, $4, $5, $6, $7, r.ai_event_index, $9
-     FROM json_to_recordset($8) AS r(start_ms int, end_ms int, text text, depth int, mark text, program text, author_name text, ai_event_index int)`,
+     FROM json_to_recordset($8) AS r(start_ms bigint, end_ms bigint, text text, depth int, mark text, program text, author_name text, ai_event_index int)`,
     [sessionId, layerId, source.origin, models?.annotate?.backend ?? null, models?.annotate?.model ?? null,
       models?.boundaries?.backend ?? null, models?.boundaries?.model ?? null, JSON.stringify(rows),
       source.origin === 'ai' ? (source.jobId ?? null) : null],
