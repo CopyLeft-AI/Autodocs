@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { Mail, Pencil, UserRound } from 'lucide-react';
+import { ScoreCard } from '@/app/components/ScoreCard';
 import { setUser, type AuthUser } from '@/app/lib/auth';
 
 interface ProfilePanelProps {
@@ -265,6 +266,8 @@ export function ProfilePanel({ user, onUserChange }: ProfilePanelProps) {
               </div>
             </div>
           </div>
+
+          <ScoreCard />
 
           <div className="bg-card rounded-xl border border-border p-6 hover:bg-accent/10 transition-colors">
             <p className="mb-5 text-xs font-mono uppercase tracking-[0.24em] text-muted-foreground">

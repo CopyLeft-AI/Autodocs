@@ -1,0 +1,31 @@
+cabal-version:      2.4
+name:               annotation-game
+version:            0.1.0
+synopsis:           A text game that brings Autodocs annotations a step closer to done
+build-type:         Simple
+
+common shared
+  default-language:   GHC2021
+  default-extensions: LambdaCase, OverloadedStrings
+  ghc-options:        -Wall -Wcompat
+  build-depends:      base >=4.17 && <5, bytestring, containers, text
+
+library
+  import:           shared
+  hs-source-dirs:   src
+  exposed-modules:  Autodocs.Game.Api, Autodocs.Game.Cast, Autodocs.Game.Play, Autodocs.Game.Rules,
+                    Autodocs.Game.Screen, Autodocs.Game.Terminal, Autodocs.Game.Types
+  build-depends:    aeson >=2, http-client, http-client-tls, http-types, process
+
+executable annotation-game
+  import:           shared
+  hs-source-dirs:   app
+  main-is:          Main.hs
+  build-depends:    annotation-game
+
+test-suite rules
+  import:           shared
+  type:             exitcode-stdio-1.0
+  hs-source-dirs:   test
+  main-is:          Main.hs
+  build-depends:    annotation-game, aeson, hspec, QuickCheck

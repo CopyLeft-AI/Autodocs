@@ -1,5 +1,6 @@
 // Ours
 import { ADMIN_PATHS } from './paths-admin';
+import { GAME_PATHS } from './paths-game';
 import { LDAP_PATHS } from './paths-ldap';
 import { AUTH_PATHS } from './paths-auth';
 import { SESSION_PATHS } from './paths-sessions';
@@ -43,9 +44,10 @@ export const OPENAPI_DOCUMENT: OpenApiDocument = {
     { name: 'Terminal sessions', description: 'Stored analyses and sharing.' },
     { name: 'Analysis jobs', description: 'Background analysis of an uploaded recording.' },
     { name: 'Annotations', description: 'Timelines and annotations of a recording, with their history.' },
+    { name: 'Annotation game', description: 'Questions about annotations, and the score for the answers.' },
     { name: 'Documentation', description: 'This description.' },
   ],
-  paths: { ...AUTH_PATHS, ...SSO_PATHS, ...SETTINGS_PATHS, ...ADMIN_PATHS, ...LDAP_PATHS, ...SESSION_PATHS, ...SPEC_PATHS },
+  paths: { ...AUTH_PATHS, ...SSO_PATHS, ...SETTINGS_PATHS, ...ADMIN_PATHS, ...LDAP_PATHS, ...SESSION_PATHS, ...GAME_PATHS, ...SPEC_PATHS },
   components: {
     schemas: SCHEMAS,
   },

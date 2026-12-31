@@ -88,6 +88,7 @@ changes. The owner can share a session read-only or allow annotating.
 | `GET .../recording[?annotations=1]` | Download the file, optionally with annotations in its header |
 | `POST .../analysis`, `GET /api/analysis-options` | Run a model; list the choices |
 | `.../annotations`, `.../layers`, `.../history` | Edit annotations and timelines; read changes |
+| `GET /api/game`, `GET/POST /api/game/<id>` | Score and questions of the [annotation game](../annotation-game/README.md) |
 
 Existing databases need `db/init/010_annotations.sql`. Sessions created before it
 have no stored file: their replay is rebuilt from the stored events, without

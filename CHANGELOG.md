@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- A text game for the terminal, written in Haskell (`annotation-game`): it shows one event, asks one question, and the answer improves the annotation at once: cut, join or make events, correct texts, errors and program names. The profile shows the points, only to the person who earned them.
 - With `llama-server --slot-save-path`, the fixed text at the beginning of each prompt (style "conversation") is kept in a file and loaded when its task begins, instead of being read again.
 - The timeline can draw long pauses short ("Short pauses"), and does so by itself when somebody was away for most of the recording. The Goal map names pauses separately from the time of the work.
 - Prompt style `conversation` (Settings, "How models read recordings", or `AUTODOCS_PROMPT_STYLE`): Model 0 reads many lines of a recording at once and names where each turn of the conversation begins, instead of judging every key press; there are no fixed kinds of events. Model 1 gets a matching prompt with the same beginning, and neither model sees colors and cursor movements. The rules are plain text files in `ml-service/prompts`. The default stays `trained`, the prompts of the fine-tuned Model 0.
