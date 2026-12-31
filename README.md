@@ -13,6 +13,9 @@ bun install --frozen-lockfile --ignore-scripts && bun --bun run build && bun run
 [Open AutoDocs](http://127.0.0.1:4178) · [CopyLeft AI](https://github.com/CopyLeft-AI/Autodocs) · [API explorer](http://127.0.0.1:4178/api/docs)
 
 <table>
+<tr><td colspan="2"><strong>Fix the site port · Live session → Browser chat → Terminal → Library → Three manual annotations</strong><br><a href="assets/main.gif?raw=true"><img width="100%" alt="Watch a live terminal session, two-way chat, a saved cast and three manual annotations using synthetic data and edited timing" src="assets/main.gif"></a></td></tr>
+<tr><td width="50%"><strong>Connect a terminal and record</strong><br><a href="assets/terminal-setup.gif?raw=true"><img alt="Watch the Rust client connect, record, verify and import a synthetic session with shortened pauses" src="assets/terminal-setup.gif"></a></td>
+<td width="50%"><strong>Import and annotate a recording</strong><br><a href="assets/web-start.gif?raw=true"><img alt="Watch a synthetic cast upload and manual annotation in the web app with shortened pauses" src="assets/web-start.gif"></a></td></tr>
 <tr><td width="50%"><strong>Find the recorded fix</strong><br><a href="assets/find-a-fix.gif?raw=true"><img alt="Watch find the recorded fix with synthetic data and shortened pauses" src="assets/find-a-fix.gif"></a></td>
 <td width="50%"><strong>Ask from the terminal</strong><br><a href="assets/terminal-help.gif?raw=true"><img alt="Watch ask from the terminal with synthetic data and shortened pauses" src="assets/terminal-help.gif"></a></td></tr>
 <tr><td width="50%"><strong>Review and interview</strong><br><a href="assets/review.gif?raw=true"><img alt="Watch review and interview with synthetic data and shortened pauses" src="assets/review.gif"></a></td>

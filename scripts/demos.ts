@@ -4,11 +4,12 @@ import {strict as assert} from 'node:assert'
 import {visit} from './invitation'
 import {Film} from './gallery/film'
 import {test_site,example,observe} from './harness'
-import {film_evidence,film_review,film_guides} from './gallery/web'
+import {film_web_start,film_evidence,film_review,film_guides} from './gallery/web'
 import {film_terminal} from './gallery/terminal'
 
 const ctx=await test_site()
 try{
+    await film_web_start(ctx)
     const first=await example(ctx)
     const other=await example(ctx,true)
     await film_evidence(ctx,first)

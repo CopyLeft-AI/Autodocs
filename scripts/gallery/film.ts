@@ -1,5 +1,6 @@
 // External
 import {join} from 'node:path'
+import {strict as assert} from 'node:assert'
 import {mkdirSync} from 'node:fs'
 import type {Page,Locator} from 'playwright-core'
 // Ours
@@ -14,8 +15,14 @@ export class Film{
         this.folder=join(ctx.root,'frames-'+name)
         mkdirSync(this.folder)
     }
-    /** Save one source image and its display duration without duplicating the image on disk. */
+    show(page:Page):void{
+        assert.deepEqual(page.viewportSize(),this.page.viewportSize())
+        this.page=page
+    }
+
+    /** Keep motion short and leave finished text in view for reading. */
     async frame(seconds=.85):Promise<void>{
+        if(seconds>.5)seconds=Math.max(2.6,seconds*2.15)
         this.last=String(this.frames.length).padStart(4,'0')+'.png'
         await this.page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(r))})
         await this.page.screenshot({path:join(this.folder,this.last),animations:'disabled',type:'png'})
