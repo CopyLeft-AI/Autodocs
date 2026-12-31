@@ -15,6 +15,7 @@ import httpx
 from config import StepConfig
 from inference_retry import IncompleteInferenceResponse
 from inference_trace import ChatResponseCapture, inference_capture
+import prompt_head
 
 
 def _endpoint(base_url: str) -> str:
@@ -76,6 +77,7 @@ async def chat_completion(
         capture = inference_capture.get()
 
     url = _endpoint(step.base_url)
+    await prompt_head.prepare(client, url.removesuffix("/v1/chat/completions"), prompt, step)
 
     payload = {
         "model": step.model,
