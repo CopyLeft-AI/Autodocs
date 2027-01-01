@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Tell Model 1 in words what is still open
 - Read recordings as a conversation
 - Inspect Model 0, count streamed tokens, English inspector
 - Erase trace files on the ML server after import

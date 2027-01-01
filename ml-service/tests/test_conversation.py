@@ -177,6 +177,18 @@ def test_both_models_get_the_same_beginning():
     assert "at most 50 words" in second and "{WORDS}" not in second
 
 
+def test_model_1_reads_what_is_open_in_words_not_as_a_number():
+    events = [model1.Event(0, "a", 0, "List files"), model1.Event(1, "b", -1, "Start Python"),
+              model1.Event(2, "c", -1, "Open help"), model1.Event(3, "d", -2, "Read"), model1.Event(4, "e", 1, "Close help"),
+              model1.Event(5, "f", 5, "Leave everything"), model1.Event(6, "g")]
+    assert [model1.still_open(events, n) for n in range(7)] == [
+        "nothing", "nothing", "Start Python", "Start Python > Open help", "Start Python > Open help", "Start Python", "nothing"]
+    prompt = model1.instruction_for(step("annotate"), model1.make_flush_package(events, 2), False)
+    assert "  <still_open>Start Python</still_open>" in prompt and "curr_depth" not in prompt
+    trained = model1.instruction_for(step("annotate", prompt_style="trained"), model1.make_flush_package(events, 2), False)
+    assert "  <curr_depth>-1</curr_depth>" in trained and "<still_open>" not in trained
+
+
 def test_the_answer_of_model_1_is_understood():
     answer = '{"input": "df", "annotation": "Check free disk space", "depth": 0}'
     assert model1.parse_depth_summary_pairs(answer) == [(0, "Check free disk space")]
