@@ -69,6 +69,7 @@ All notable changes to this project are documented here, following
 - Failed or cancelled analyses can be deleted from their own panel.
 
 ### Fixed
+- A password is one input, not one annotation per key (prompt style "conversation"): the signs that a program shows for each key count as its echo. Text that a program answered with such signs, or did not show at all, is called `[Hidden]` for the models, so it stands in no prompt and no label; its length is not told either. The recording itself still holds the keys.
 - The inference log tells each thing once: a new guess of the number of events is no progress, a finished request is one entry, and an error no longer stands there twice. An answer that was cut off at its limit is no error, because its complete lines are used.
 - The remaining time and the percentage of a local analysis use the measured speed of each step. Before, an analysis with slow labels could promise 45 minutes instead of many hours.
 - Annotations of recordings longer than 24 days could not be saved.

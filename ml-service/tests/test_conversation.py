@@ -379,7 +379,8 @@ def test_model_1_reads_what_is_open_in_words_not_as_a_number():
 
 
 def event_of(*keys):
-    lines = [json.dumps([n / 10, "i", key]) for n, key in enumerate(keys)] + [json.dumps([9, "o", "no key"])]
+    """These keys, each with an echo: what is typed without one counts as hidden."""
+    lines = [json.dumps(entry) for n, key in enumerate(keys) for entry in ([n / 10, "i", key], [n / 10 + 0.01, "o", key if len(key) > 1 else "."])] + [json.dumps([9, "o", "no key"])]
     return parser0.cast_to_xml("\n".join(['{"version": 2}', *lines]), strip_controls=True)
 
 
