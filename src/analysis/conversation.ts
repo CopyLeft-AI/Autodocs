@@ -70,7 +70,7 @@ export function conversation(data:unknown,s:Session,fallback:string,scrub:Scrubb
             const row=groups[cursor++],last=row.branch![1],tail=events.get(last)
             requireThat(tail&&last>=idx&&(!stack.length||last<=stack.at(-1)!.last),'Invalid goal range')
             const goal=make(row,event.start,tail.end)
-            goal.goal=goal.text
+            goal.kind=stack.length?'subgoal':'goal';goal.goal=goal.text
             goal.result=verdict(row.outcome)
             goal.depth=stack.length
             goal.parent=stack.at(-1)?.note.id??''

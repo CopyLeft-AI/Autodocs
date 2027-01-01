@@ -38,7 +38,7 @@
                     <select v-model.number="depth"><option :value="-1">All levels</option><option v-for="d in depths" :key="d" :value="d">{{d===0?'Top level':'Through level '+d}}</option></select>
                 </label>
                 <button v-for="n of outline" :key="n.id" class="line" :class="{current:note?.id===n.id}" :style="{paddingLeft:8+Math.min(n.depth,6)*12+'px'}" title="Show last item · Right-click for start" @click="visit(n,true)" @contextmenu.prevent="visit(n,false)">
-                    <time>{{clock(n.start)}}</time><span>{{n.text}}</span>
+                    <time>{{clock(n.start)}}</time><span>{{n.text}}<small :class="{bad:n.kind==='mistake'||n.result==='failure'}" style="display:block">{{n.tool}} · {{n.kind}} · {{n.result}}</small></span>
                 </button>
                 <small v-if="!outline.length">Select a range and press C to add an annotation.</small>
             </template>
