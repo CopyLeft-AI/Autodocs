@@ -7,7 +7,7 @@ request can never redirect recordings or keys to another server.
 
 from dataclasses import replace
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from config import ServiceConfig, StepConfig
 
@@ -17,6 +17,7 @@ class JobOptions(BaseModel):
     annotateModel: str | None = Field(default=None, min_length=1, max_length=200)
     summaryWordLimit: int | None = Field(default=None, ge=5, le=500)
     reasoningEffort: str | None = Field(default=None, pattern="^(low|medium|high)$")
+    allowThinking: StrictBool = False
 
 
 def apply_options(config: ServiceConfig, options: dict | None) -> tuple[StepConfig, StepConfig]:
@@ -31,6 +32,8 @@ def apply_options(config: ServiceConfig, options: dict | None) -> tuple[StepConf
         "reasoning_effort": chosen.reasoningEffort,
     }
     annotate = replace(annotate, **{name: value for name, value in changes.items() if value is not None})
+    boundaries = replace(boundaries, allow_thinking=chosen.allowThinking)
+    annotate = replace(annotate, allow_thinking=chosen.allowThinking)
     return boundaries, annotate
 
 

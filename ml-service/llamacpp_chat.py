@@ -14,6 +14,7 @@ import httpx
 
 from config import StepConfig
 from inference_retry import IncompleteInferenceResponse
+from inference_trace import ChatResponseCapture, inference_capture
 
 
 def _endpoint(base_url: str) -> str:
@@ -56,10 +57,14 @@ async def chat_completion(
     step: StepConfig,
     *,
     stream: bool,
+    capture: ChatResponseCapture | None = None,
 ) -> str:
     """Return a chat response, rejecting truncation and incomplete streams."""
     if step.backend != "llamacpp":
         raise ValueError("Shared llama.cpp client requires llamacpp backend")
+
+    if capture is None:
+        capture = inference_capture.get()
 
     url = _endpoint(step.base_url)
 
@@ -81,6 +86,9 @@ async def chat_completion(
         payload["top_k"] = 1
         payload["top_p"] = 1.0
 
+        if capture is not None:
+            capture.record_request(prompt, payload)
+
         response = await client.post(
             url,
             json=payload,
@@ -89,6 +97,8 @@ async def chat_completion(
         response.raise_for_status()
 
         data = response.json()
+        if capture is not None:
+            capture.consume_nonstream(data)
         choices = data.get("choices") if isinstance(data, dict) else None
 
         if not isinstance(choices, list) or not choices:
@@ -112,6 +122,9 @@ async def chat_completion(
             raise RuntimeError("llama.cpp returned no chat text")
 
         return content.strip()
+
+    if capture is not None:
+        capture.record_request(prompt, payload)
 
     chunks: list[str] = []
     finished = False
@@ -141,6 +154,8 @@ async def chat_completion(
                 continue
 
             packet = json.loads(data)
+            if capture is not None:
+                capture.consume_stream_packet(packet)
             choices = (
                 packet.get("choices")
                 if isinstance(packet, dict)
