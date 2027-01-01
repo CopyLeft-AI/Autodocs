@@ -11,8 +11,9 @@ done
 [[ "$(git -C "$REPO_ROOT" rev-parse HEAD)" == "$AUTODOCS_RELEASE" ]] ||
     die "Release-Commit stimmt nicht mit HEAD ueberein."
 
-[[ "$(git -C "$REPO_ROOT" branch --show-current)" == "main" ]] ||
-    die "Produktionsdeployment ist nur vom Branch main erlaubt."
+[[ "$PROD_SSH" == "demo@172.16.0.9" &&
+   "$(git -C "$REPO_ROOT" branch --show-current)" == "chore/production-deployment" ]] ||
+    die "DEV-Deployment nur von chore/production-deployment nach 172.16.0.9 erlaubt."
 
 [[ -z "$(git -C "$REPO_ROOT" status --porcelain --untracked-files=all)" ]] ||
     die "Git-Arbeitsverzeichnis ist nicht sauber."
