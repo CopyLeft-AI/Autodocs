@@ -13,6 +13,7 @@ interface TerminalCommand{
 }
 
 export interface GalleryTerminal{
+    receive:(text:string)=>Promise<void>
     execute:(command:string,options:TerminalCommand)=>Promise<string>
     close:()=>Promise<void>
 }
@@ -24,11 +25,7 @@ interface ShellOptions{
     tall?:boolean
 }
 
-/** Actual foreground Bash on a pseudoterminal. Feed the original output into xterm.js. */
-export async function shell({ctx,page,setup=false,tall=false}:ShellOptions):Promise<GalleryTerminal>{
-    const binary=resolve(process.env.AUTODOCS_BIN||'runtime/autodocs')
-    assert.equal(basename(binary),'autodocs')
-    assert.ok(await Bun.file(binary).exists(),'Provide a built AUTODOCS_BIN')
+export async function display(page:Page,tall:boolean){
     await page.setViewportSize({width:1120,height:tall?768:574})
     await page.setContent('<!doctype html><html lang="en"><style>body{background:#0b1725;color:#bfd0e2;font:17px system-ui;margin:0}header{padding:16px 32px;border-bottom:1px solid #264056}main{margin:22px 32px}</style><header>autodocs &nbsp; / &nbsp; Bash</header><main></main></html>')
     await page.addStyleTag({path:'node_modules/@xterm/xterm/css/xterm.css'})
@@ -39,6 +36,22 @@ export async function shell({ctx,page,setup=false,tall=false}:ShellOptions):Prom
         host.term=new host.Terminal({cols:86,rows,fontSize:20,fontFamily:'Liberation Mono, monospace',lineHeight:1.24,theme:{foreground:'#e6f4ff',background:'#0b1725',green:'#66ecd1',yellow:'#ffd17a',cyan:'#7ed4ff'}})
         host.term.open(document.querySelector('main')!)
     },rows)
+    return rows
+}
+
+export async function output(page:Page,chunk:string):Promise<void>{
+        await page.evaluate(text=>new Promise<void>(ok=>{
+            const view=globalThis as unknown as {term:import('@xterm/xterm').Terminal}
+            view.term.write(text,ok)
+        }),chunk)
+}
+
+/** Actual foreground Bash on a pseudoterminal. Feed the original output into xterm.js. */
+export async function shell({ctx,page,setup=false,tall=false}:ShellOptions):Promise<GalleryTerminal>{
+    const binary=resolve(process.env.AUTODOCS_BIN||'runtime/autodocs')
+    assert.equal(basename(binary),'autodocs')
+    assert.ok(await Bun.file(binary).exists(),'Provide a built AUTODOCS_BIN')
+    const rows=await display(page,tall)
     let received='',rendered=0
     let device_token:string|undefined
     const readiness=new Set<()=>void>()
@@ -70,10 +83,7 @@ export async function shell({ctx,page,setup=false,tall=false}:ShellOptions):Prom
         const chunk=received.slice(rendered)
         rendered=received.length
         if(!chunk)return
-        await page.evaluate(text=>new Promise<void>(ok=>{
-            const view=globalThis as unknown as {term:import('@xterm/xterm').Terminal}
-            view.term.write(text,ok)
-        }),chunk)
+        await output(page,chunk)
     }
     await wait_for('$ ',0)
     await flush()
@@ -111,7 +121,12 @@ export async function shell({ctx,page,setup=false,tall=false}:ShellOptions):Prom
         terminal.close()
         await proc.exited
     }
-    return {execute,close}
+    async function receive(text:string){
+        await wait_for(text,rendered)
+        await wait_for('$ ',received.lastIndexOf(text)+text.length)
+        await flush()
+    }
+    return {execute,close,receive}
 }
 
 /** Film the existing recording and help flows, then a fresh device setup. */

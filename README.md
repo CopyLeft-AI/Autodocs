@@ -13,7 +13,7 @@ bun install --frozen-lockfile --ignore-scripts && bun --bun run build && bun run
 [Open AutoDocs](http://127.0.0.1:4178) · [CopyLeft AI](https://github.com/CopyLeft-AI/Autodocs) · [API explorer](http://127.0.0.1:4178/api/docs)
 
 <table>
-<tr><td colspan="2"><strong>Fix the site port · Live session → Browser chat → Terminal → Library → Three manual annotations</strong><br><a href="assets/main.gif?raw=true"><img width="100%" alt="Watch a live terminal session, two-way chat, a saved cast and three manual annotations using synthetic data and edited timing" src="assets/main.gif"></a></td></tr>
+<tr><td colspan="2"><strong>Shared shell · Browser → Terminal → SSH → Three manual annotations</strong><br><a href="assets/main.gif?raw=true"><img width="100%" alt="Watch a browser guest and the host use the same shell, then see the recording annotated." src="assets/main.gif"></a></td></tr>
 <tr><td width="50%"><strong>Connect a terminal and record</strong><br><a href="assets/terminal-setup.gif?raw=true"><img alt="Watch the Rust client connect, record, verify and import a synthetic session with shortened pauses" src="assets/terminal-setup.gif"></a></td>
 <td width="50%"><strong>Import and annotate a recording</strong><br><a href="assets/web-start.gif?raw=true"><img alt="Watch a synthetic cast upload and manual annotation in the web app with shortened pauses" src="assets/web-start.gif"></a></td></tr>
 <tr><td width="50%"><strong>Find the recorded fix</strong><br><a href="assets/find-a-fix.gif?raw=true"><img alt="Watch find the recorded fix with synthetic data and shortened pauses" src="assets/find-a-fix.gif"></a></td>
@@ -50,6 +50,7 @@ Terminal output can contain secrets even when the recorder skips keyboard input.
 | Local file with AutoDocs | `autodocs record --output task.cast` |
 | AutoDocs account only | `autodocs record --account` |
 | Account and local file | `autodocs record --live --output task.cast` |
+| Shared shell | `autodocs record --live --control --output task.cast` |
 
 **Existing files** · Library → Import → Preview without saving → Import without analysis → Annotate by hand
 
@@ -63,7 +64,7 @@ autodocs --help
 
 **Sign in** · Account → Connect a terminal → Issue terminal token → `autodocs connect`
 
-If you record only to your account, there is no local copy to recover. The invitation grants no shell access. Guests with the link can watch the session and leave notes.
+If you record only to your account, there is no local copy to recover. Guests can watch by default. With `--control` they can type in your shell and run commands with your permissions. Open the link, click **Enable keyboard and paste**, then type in the terminal.
 
 [Terminal commands and private intervals](cli/USAGE.md) · [Hosting and invitation addresses](documentation/operations.md)
 
