@@ -377,8 +377,8 @@ class JobRunner:
         ]
         count = 0
 
-        async def report(level: int, size: int) -> None:
-            await self.store.progress(job_id, "finalize", 0, 1, f"Grouping {size} annotations into branches, level {level}; found {count} so far.")
+        async def report(purpose: str) -> None:
+            await self.store.progress(job_id, "finalize", 0, 1, f"{purpose}; found {count} branches so far.")
 
         async def report_inference(kind: str, detail: str) -> None:
             await self.store.record_inference(job_id, kind, detail)

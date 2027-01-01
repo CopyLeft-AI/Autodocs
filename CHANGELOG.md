@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Look for smaller branches inside a branch
 - Branches, annotations for several events, shown as a tree
 - Find the first key of an input, Model 0 without thinking
 - Keep a corrected input in one segment, name special keys
