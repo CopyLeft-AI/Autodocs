@@ -12,7 +12,7 @@ the screen at its top are kept, because the person did see them.
 
 import re
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 _TOKEN = re.compile(
     r"\x1b\[(?P<args>[0-?]*)(?P<between>[ -/]*)(?P<csi>[@-~])"
@@ -41,8 +41,11 @@ class _Cell:
 class Screen:
     """Draws the pieces of output between two inputs."""
 
-    def __init__(self, typed: str = "", unfinished: str = "") -> None:
+    def __init__(self, typed: str = "", unfinished: str = "", width: Optional[int] = None, echoed: bool = False) -> None:
         self.typed = typed  # What the person typed directly before, to find its echo.
+        self.echoed = echoed  # Whether that echo was already seen: then only the first row can hold more of it.
+        self.width = width or _WIDEST  # Columns of the window. A longer row goes on in the next one.
+        self.wrapped: Set[Place] = set()  # Rows that go on.
         self.rows: Dict[Place, List[_Cell]] = {}
         self.kept: Dict[Place, List[Tuple[str, int, int]]] = {}  # Text, seconds, piece.
         self.space, self.row, self.column = "flow", 0, 0
@@ -77,33 +80,37 @@ class Screen:
 
     def texts(self, pieces: int) -> List[str]:
         """The text that is left of each piece. A line break ends every row but the last."""
-        shown: List[Tuple[str, int]] = []
+        # Text, piece, whether it can be an echo of a part of the keys, whether it goes on in the next row.
+        shown: List[Tuple[str, int, bool, bool]] = []
+        rows_typed = "\n" in self.typed.strip() or "\r" in self.typed.strip()
         for place in sorted({*self.rows, *self.kept, self._place()}, key=lambda place: (place[0], place[1])):
             cells = self.rows.get(place, [])
             text = "".join(cell.char for cell in cells)
             shown.extend(
-                (f"{kept} (nothing new for {seconds} seconds)", piece)
+                (f"{kept} (nothing new for {seconds} seconds)", piece, False, False)
                 for kept, seconds, piece in self.kept.get(place, []) if kept != text.strip()
             )
             owner = next((cell.piece for cell in cells if cell.char != " "), -1)
+            may_echo = not self.echoed or rows_typed or place == ("flow", 0)
+            goes_on = place in self.wrapped and len(cells) >= self.width and bool(self.rows.get((place[0], place[1] + 1)))
             # The cursor waits behind the last row, also behind its spaces.
-            shown.append((text if place == self._place() else text.rstrip(), owner))
-        while len(shown) > 1 and (not shown[0][0].strip() or self._is_echo(shown[0][0])):
+            shown.append((text if goes_on or place == self._place() else text.rstrip(), owner, may_echo, goes_on))
+        while len(shown) > 1 and (not shown[0][0].strip() or self._is_echo(shown[0][0], shown[0][2])):
             shown.pop(0)
         result = [""] * pieces
         owner = 0
-        for index, (text, piece) in enumerate(shown):
+        for index, (text, piece, _, goes_on) in enumerate(shown):
             owner = max(owner, piece)
-            result[owner] += text + ("\n" if index < len(shown) - 1 else "")
+            result[owner] += text + ("\n" if index < len(shown) - 1 and not goes_on else "")
         return result
 
     def _place(self) -> Place:
         return self.space, self.row
 
-    def _is_echo(self, text: str) -> bool:
+    def _is_echo(self, text: str, may_be_part: bool = True) -> bool:
         """Whether a row above the output only shows once more what was typed."""
         shown, typed = "".join(text.split()), "".join(self.typed.split())
-        return bool(shown and typed) and (shown in typed or shown.endswith(typed))
+        return bool(shown and typed) and ((may_be_part and shown in typed) or shown.endswith(typed))
 
     def _keep_row(self, seconds: int) -> None:
         cells = self.rows.get(self._place(), [])
@@ -116,6 +123,17 @@ class Screen:
         self.column = max(0, column)
 
     def _put(self, text: str, piece: int) -> None:
+        # Behind the last column the terminal waits: only the next character begins the next row.
+        while self.column + len(text) > self.width:
+            room = max(0, self.width - self.column)
+            if room:
+                self._put_in_row(text[:room], piece)
+            self.wrapped.add(self._place())
+            text = text[room:]
+            self._to(self.row + 1, 0)
+        self._put_in_row(text, piece)
+
+    def _put_in_row(self, text: str, piece: int) -> None:
         cells = self.rows.setdefault(self._place(), [])
         if len(cells) < self.column:
             cells.extend(_Cell(" ", piece) for _ in range(self.column - len(cells)))

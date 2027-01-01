@@ -36,6 +36,8 @@ KEY_NAME_RE = re.compile(
     r"\[(?:(?:Ctrl\+|Alt\+|Shift\+)+(?:\w+|\S)|Esc|Tab|Backspace|Hidden|"
     + "|".join(sorted({*CSI_LETTERS.values(), *CSI_NUMBERS.values(), "F3"}, key=len, reverse=True)) + r")\]"
 )
+# Keys that bring back another input: the whole line is new.
+RECALLS = {"[Up]", "[Down]", "[PageUp]", "[PageDown]", "[Ctrl+P]", "[Ctrl+N]"}
 INVALID_XML_RE = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F]")
 
 
@@ -86,6 +88,12 @@ def hide_text(content: str) -> str:
     return result
 
 
+def window_width(size: object) -> Optional[int]:
+    """The columns in the text of a resize event, for example 120x40."""
+    match = re.fullmatch(r"\s*(\d{1,4})x(\d{1,4})\s*", size) if isinstance(size, str) else None
+    return int(match[1]) or None if match else None
+
+
 def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool = False) -> ET.Element:
     """Parse asciinema .cast lines (JSON header + one JSON array per event).
 
@@ -97,6 +105,8 @@ def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool
     """
     root = None
     input_line, last_key = InputLine(), None
+    width: Optional[int] = None  # Columns of the window. People change it while they work.
+    before: Optional[tuple[str, int]] = None  # What stood in the input line before the last key, and where the key went.
     typed = ""  # Since the last Enter, to recognise its echo.
     unfinished = ""
     output: list[tuple[ET.Element, str, float]] = []  # Since the last key.
@@ -108,17 +118,33 @@ def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool
             hidden.output("", [], None, last)
             return
         nonlocal unfinished
-        screen = Screen(typed, unfinished)
+        screen = Screen(typed, unfinished, width, hidden.seen)
         for piece, (_, text, time) in enumerate(output):
             screen.write(piece, text, time)
         raw = CONTROL_CODE_RE.sub("", "".join(text for _, text, _ in output))
         shown = hidden.output(raw, screen.texts(len(output)), input_line.prompt, last)
+        shown = written_into_line(raw, shown)
         for (element, _, _), text in zip(output, shown):
             element.text = remove_invalid_xml_chars(text)
         unfinished = screen.unfinished
         output.clear()
 
+    def written_into_line(raw: str, shown: list[str]) -> list[str]:
+        """A terminal draws only what changes in the input line. Say what came into it with the last key."""
+        now = input_line.text
+        if before is None or now is None or "\n" in raw.strip("\r\n") or raw.endswith("\n") or not "".join(shown).strip():
+            return shown
+        text, place = before
+        keys = SPECIAL_KEY_RE.sub("", PASTE_MARK_RE.sub("", pressed))
+        if keys and keys == pressed:
+            # Typed inside of the line: the rest of it moved, and that is only an echo.
+            return [""] * len(shown) if now.rstrip() == (text[:place] + keys + text[place:]).rstrip() else shown
+        if last_key is None or last_key.text not in RECALLS or not now.strip() or now == text:
+            return shown
+        return [now.rstrip(), *[""] * (len(shown) - 1)]
+
     header_parsed = False
+    pressed = ""  # The last key, as the terminal sent it.
 
     for line in lines:
         line = line.strip()
@@ -147,6 +173,8 @@ def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool
                         if "end" in ann:
                             ann_elem.set("end", str(ann["end"]))
                         ann_elem.text = remove_invalid_xml_chars(ann.get("text", ""))
+            width = header.get("width") if isinstance(header.get("width"), int) and header["width"] > 0 else None
+            input_line = InputLine(width)
             header_parsed = True
             continue
 
@@ -167,6 +195,7 @@ def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool
                 if last_key is None or (last_key.text or "").endswith(("\n", "\r")):
                     typed = ""
                 input_line.key(content)
+                before, pressed = (None if input_line.text is None else (input_line.text, input_line.place)), content
                 keys = PASTE_MARK_RE.sub("", content)
                 letters = SPECIAL_KEY_RE.sub("", keys)
                 typed += letters
@@ -181,6 +210,10 @@ def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool
                     last_key.set("entered", remove_invalid_xml_chars(entered))
                 output.append((elem, content, float(timestamp)))
         else:
+            if event_type == "r" and strip_controls and (changed := window_width(content)):
+                # What was shown before belongs to the old width.
+                width = changed
+                input_line.resize(width)
             continue
 
         elem.set("timestamp", str(timestamp))

@@ -13,6 +13,7 @@ import { UploadProgressPanel } from '@/app/components/UploadProgressPanel';
 import type { Annotation } from '@/app/lib/annotations/types';
 import { messageOf, request } from '@/app/lib/editor/api';
 import type { CastEvent } from '@/app/lib/cast/parse';
+import { windowSizes } from '@/app/lib/editor/window-size';
 import { isLiveId, layerToOpen, liveKey, liveTimelines, savedCounterpart } from '@/app/lib/editor/live';
 import { forgetSession, readResumePoint, saveResumePoint } from '@/app/lib/editor/resume';
 import { commandFor, isTypingTarget, type Command } from '@/app/lib/editor/shortcuts';
@@ -159,6 +160,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
 
   // Continue where this browser stopped last time, once the length is known.
   const restored = useRef(false);
+  const windows = useMemo(() => (recording ? windowSizes(recording) : []), [recording]);
   const ready = recording !== null || session.recordingSource === 'missing';
   useEffect(() => {
     if (!ready || restored.current) return;
@@ -411,7 +413,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
       </div>
 
       <Transport playback={playback} durationMs={durationMs} rangeA={rangeA} rangeB={rangeB} readOnly={readOnly} seeking={seeking} actions={transport} />
-      <Timeline events={recording?.events ?? NO_EVENTS} durationMs={durationMs} timeMs={timeMs} isPlaying={playback.isPlaying} layers={shownLayers} annotations={shownAnnotations} activeLayerId={layerId} selectedId={selectedId}
+      <Timeline events={recording?.events ?? NO_EVENTS} windows={windows} durationMs={durationMs} timeMs={timeMs} isPlaying={playback.isPlaying} layers={shownLayers} annotations={shownAnnotations} activeLayerId={layerId} selectedId={selectedId}
         rangeA={rangeA} rangeB={rangeB} readOnly={readOnly} onSeek={seek} onSelect={select}
         onRange={(startMs, endMs) => { setSelectedId(null); setRangeA(startMs); setRangeB(endMs); }}
         onActivateLayer={setLayerId}
