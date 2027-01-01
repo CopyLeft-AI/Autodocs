@@ -51,7 +51,7 @@ SMALLEST_PART = 10
 _TIMESTAMP = re.compile(r'timestamp="[^"]*"')
 _ELEMENT = re.compile(r"(<[^>]*>)(.*)(</\w+>)", re.DOTALL)
 _KEY = re.compile(r"<user_input\b[^>/]*>([^<]*)</user_input>")
-_START = re.compile(r"\bon line (\d+)[ .]*$", re.MULTILINE)
+_START = re.compile(r'(?:: "(?P<text>.*)" )?\bon line (?P<line>\d+)[ .]*$', re.MULTILINE)
 
 
 @lru_cache(maxsize=None)
@@ -88,10 +88,46 @@ def build_split_prompt(chunks: Sequence, first: int, end: int) -> str:
     return "\n\n".join((prompt_text("common"), prompt_text("model0"), "\n".join((heading, *lines))))
 
 
-def read_starts(answer: str, count: int) -> List[int]:
-    """Positions (from 0) in the part where the model says a segment begins."""
-    found = {int(number) - FIRST_LINE for number in _START.findall(answer)}
-    return sorted(position for position in found if 0 <= position < count)
+def read_starts(answer: str, chunks: Sequence, first: int, end: int) -> List[int]:
+    """Chunks of the part that the answer names as the first of a segment.
+
+    Models name the text of an input reliably, but often the line of a later
+    key. So the text they chose is looked up: its first key begins the segment.
+    """
+    named = {}
+    for match in _START.finditer(answer):
+        index = first + int(match["line"]) - FIRST_LINE
+        if first <= index < end:
+            named.setdefault(index, match["text"])
+    starts: List[int] = []
+    for index in sorted(named):
+        text = named[index]
+        if chunks[index].text.startswith("<user_input"):
+            if text:
+                index = _first_key(chunks, index, text, starts[-1] + 1 if starts else first, end)
+        elif text == "":
+            continue  # A program that says nothing has no segment.
+        starts.append(index)
+    return starts
+
+
+def _first_key(chunks: Sequence, index: int, text: str, earliest: int, end: int) -> int:
+    """The first key of the input `text` that has a key at `index`, if it fits."""
+    keys = [i for i in range(earliest, end) if chunks[i].text.startswith("<user_input")]
+    enters = [i for i in keys if _is_enter(chunks[i].text)]
+    # The input goes from after the Enter before it to its own Enter.
+    after = max((i for i in enters if i < index), default=-1)
+    until = min((i for i in enters if i >= index), default=index)
+    wanted, found = html.unescape(text).strip(), index
+    for start in reversed([i for i in keys if after < i <= index]):
+        if any(typed_text("".join(chunks[i].text for i in range(start, last + 1))) == wanted for last in {index, until}):
+            found = start
+    return found
+
+
+def _is_enter(xml: str) -> bool:
+    key = _KEY.fullmatch(xml.strip())
+    return bool(key) and key[1] != "" and not key[1].strip("\r\n")
 
 
 def last_that_fits(chunks: Sequence, first: int, step: StepConfig) -> int:
@@ -155,7 +191,9 @@ async def stream_split_decisions(
     limiter: Optional[RequestLimiter] = None,
 ) -> AsyncIterator[Tuple[int, object, bool]]:
     """Yield (index, chunk, begins_segment) in order, like the key-by-key way."""
-    full = replace(step, max_tokens=max(step.max_tokens, ANSWER_TOKENS))
+    # Thinking makes this step worse: the model walks through the recording key by
+    # key, runs out of tokens and then lists the keys instead of the segments.
+    full = replace(step, max_tokens=max(step.max_tokens, ANSWER_TOKENS), allow_thinking=False)
     limiter = limiter or RequestLimiter(1)
     total = len(chunks)
     last_visible = max((i for i in range(total) if not is_blank(chunks[i])), default=-1)
@@ -177,18 +215,18 @@ async def stream_split_decisions(
                         await before_request()
                     prompt = build_split_prompt(chunks, first, end)
                     answer = await run_inference(step, lambda: complete(client, prompt, step, defer_long_retries=defer_long_retries))
-                starts = read_starts(answer, end - first)
+                starts = read_starts(answer, chunks, first, end)
                 if starts:
-                    return end, [first + position for position in starts]
+                    return end, starts
             except (httpx.HTTPStatusError, RuntimeError) as error:
                 if not _is_too_long(error):
                     raise
                 failure = error
                 # Too short to halve again: use what the model did name.
                 if end - first <= SMALLEST_PART and isinstance(error, AnswerTooLong):
-                    starts = read_starts(error.partial, end - first)
+                    starts = read_starts(error.partial, chunks, first, end)
                     if starts:
-                        return end, [first + position for position in starts]
+                        return end, starts
             finally:
                 inference_target.reset(target_token)
                 subject.reset(token)

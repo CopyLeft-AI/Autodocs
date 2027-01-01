@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Find the first key of an input, Model 0 without thinking
 - Keep a corrected input in one segment, name special keys
 - Show the thinking next to a live annotation
 - Survive pasted scripts and endless answers
