@@ -250,6 +250,9 @@ the model decides, and there are no fixed kinds. It looks for smaller groups onl
 in a goal with more than eight commands and in a command with more than five steps.
 A recording without a prompt has no commands: then the steps are grouped.
 
+An input that is entered three or more times in a row, such as the space bar in a
+pager, is one line in the list for the model. The leaves are not changed.
+
 In a result a branch is a line `{"idx", "branch": [first, last], "summary"}`
 after the events, with the `idx` of its first and last event. If one of these
 steps fails, the events are kept and the job is still completed.

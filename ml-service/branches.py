@@ -46,6 +46,8 @@ LEVELS_UP = 2
 MANY = 8
 # So many steps are easy to read one by one: an input, its output, perhaps a question and an answer.
 FEW = 5
+# From here on, the same input again and again is one line in the list for the model.
+REPEATS = 3
 # How much of the recording stands next to a description.
 TEXT_CHARS = 70
 # Small models lose track of very long lists, even when they would fit.
@@ -139,6 +141,37 @@ def command_steps(units: Sequence[Step], spans: Sequence[Tuple[int, int]]) -> Li
             rest = [*rest[:2], f"[{len(rest) - 4} more]", *rest[-2:]]
         summary = f"{begin.summary}. Then: {'; '.join(rest)}" if rest else begin.summary
         result.append(Step(first, last, begin.act, summary, members, True))
+    return result
+
+
+def join_repeats(units: Sequence[Step]) -> List[Step]:
+    """One step for an input that is entered several times in a row, with the answers.
+
+    A person presses the space bar 30 times to read a file. That is one line in the
+    list, so that the model sees the whole command at once. The leaves stay as they are.
+    """
+    rounds: List[List[Step]] = []
+    for unit in units:
+        if unit.act.startswith("person ") or not rounds:
+            rounds.append([])
+        rounds[-1].append(unit)
+    result: List[Step] = []
+    position = 0
+    while position < len(rounds):
+        key = rounds[position][0].act
+        end = position + 1
+        while key.startswith("person ") and end < len(rounds) and rounds[end][0].act == key:
+            end += 1
+        if end - position < REPEATS:
+            result.extend(rounds[position])
+            position += 1
+            continue
+        members = tuple(unit for one in rounds[position:end] for unit in one)
+        summary = f"{end - position} times in a row: {members[0].summary}"
+        if len(members) > end - position:
+            summary += f". The program each time: {rounds[position][1].summary if len(rounds[position]) > 1 else members[-1].summary}"
+        result.append(Step(members[0].first, members[-1].last, key, summary, members))
+        position = end
     return result
 
 
@@ -266,10 +299,12 @@ class _Grouping:
                 inference_target.reset(target)
                 subject.reset(names)
 
-            whole = first == 0 and end == len(steps)
-            if task == "command" and whole:
-                name = read_name(answer, len(part))
             groups = read_groups(answer, len(part), longest=longest, shortest=shortest)
+            if task == "command":
+                # The line for all steps of a part is a name, and no group: where the part ends says nothing.
+                name = name or read_name(answer, len(part))
+                groups = [group for group in read_groups(answer, len(part), longest=len(part) - 1, shortest=shortest)
+                          if group[1] > group[0] or part[group[0]].members]
             # A group at the end of a part may go on in the next one: read it again.
             next_first = end
             if end < len(steps) and len(groups) > 1 and groups[-1][1] == len(part) - 1:
@@ -322,13 +357,14 @@ async def find_groups(steps: Sequence[Step], asking: _Grouping) -> AsyncIterator
             is_goal = span == (members[0].first, members[-1].last) and bool(outer)
             if len(command.members) > FEW:
                 title = f"{command.act} - {command.members[0].summary}"
-                name, groups = await asking.ask(command.members, title, f"Looking into the command {command.act[:60]}", task="command")
+                units = join_repeats(command.members)
+                name, groups = await asking.ask(units, title, f"Looking into the command {command.act[:60]}", task="command", shortest=1)
                 if span not in done:
                     done.add(span)
                     yield Branch(*span, name or command.members[0].summary, asking.next_index - 1)
                 for begin, stop, text, index in groups:
                     if not (is_goal and _same_words(text, outer)):
-                        yield Branch(command.members[begin].first, command.members[stop].last, text, index)
+                        yield Branch(units[begin].first, units[stop].last, text, index)
             elif not outer and span not in done:
                 done.add(span)
                 yield Branch(*span, command.members[0].summary, asking.next_index)

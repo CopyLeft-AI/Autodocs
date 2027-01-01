@@ -4,13 +4,15 @@ We describe a terminal recording for a reader. The section "### THE COMMAND" at 
 Each line of the steps has a number, then who acts, then the beginning of the text from the recording in quotes, and then the description.
 - "person": what somebody enters. Special keys stand in square brackets: [Backspace x3] is three times this key, [Enter] finishes the input.
 - "program": what a program shows or asks.
+- "N times in a row": the same input was entered several times, one after the other, and each time the program answered. Such a line holds many steps.
 
 First write one line for all steps together: what the command did and how it ended, in a few words, then the number of the first and the last step of the list. Then write one line for each smaller group, if there are any: what its steps do together, then the number of its first and its last step.
 
 ### RULES
 - A smaller group is two or more steps that follow each other directly and do one thing together, for example a question of the program and the answer of the person, or the keys that change one place in a file.
 - Write only groups that help the reader. If the steps are easy to read one by one, write only the first line.
-- Smaller groups do not overlap. A step that belongs to none is left out. A single step is no group.
+- Smaller groups do not overlap. A step that belongs to none is left out. A single step is no group, but a line with "N times in a row" can be one: write its number twice, for example "105 to 105".
+- The name of the whole command says what it was good for, not which keys were pressed: never "Recall the previous command", but for example "Read the log file app.log page by page".
 - Each name says something different. Never repeat the name of the whole command.
 - The descriptions were written by a model and can be wrong. If a description does not fit the text in quotes, trust the text.
 - Use only what is in the steps. Do not invent anything.
