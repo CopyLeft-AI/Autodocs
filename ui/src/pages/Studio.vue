@@ -20,7 +20,7 @@
  <div class="work" :class="{vertical}">
     <aside class="left scroll" :class="{hidden:mobile!=='Steps'}">
         <div class="tabs"><button v-for="name of ['Steps','Outline','Graphs','Queue']" :key="name" :class="{active:left===name}" @click="left=name">{{name==='Outline'?'Tree':name}}</button></div>
-        <Graphs v-if="left==='Graphs'" :session="s" @seek="selectStep"/>
+        <Graphs v-if="left==='Graphs'" :session="s" @select="selectNote" @seek="selectStep"/>
         <ReviewQueue v-else-if="left==='Queue'" :session="s" @select="selectNote" @action="revise"/>
         <template v-else>
             <details v-if="job?.preview.length" open><summary>AI, running · {{job.preview.length}}</summary>

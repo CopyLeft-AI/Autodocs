@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Explore nested goals and terminal events with Julia’s session graph layout
 - Show in-progress annotations on the timeline, in the list and alongside model reasoning
 - Navigate the event tree by last item, start time and individual terminal entries
 - Show terminal dimensions at the playhead and on a selectable Window track
@@ -71,6 +72,7 @@ All notable changes to this project are documented here, following
 ## Previous implementation before the rewrite
 
 ### Added
+- Explore nested goals and terminal events with Julia’s session graph layout
 - Show in-progress annotations on the timeline, in the list and alongside model reasoning
 - Navigate the event tree by last item, start time and individual terminal entries
 - Show terminal dimensions at the playhead and on a selectable Window track

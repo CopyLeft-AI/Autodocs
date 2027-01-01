@@ -1,5 +1,6 @@
 <template>
 <section class="stack">
+    <EventMap v-if="session.notes.length" :session="session" @select="emit('select',$event)"/>
     <div class="between"><h3>Session map</h3><select v-model="axis" aria-label="Time axis"><option>Clock time</option><option>Step order</option></select></div>
     <div class="actions"><button v-for="k in ['All','Mistakes','Fixes','File edits']" :key="k" :class="{active:kind===k}" @click="kind=k">{{k}}</button></div>
     <div v-for="tool in tools" :key="tool.name" class="stack tight">
@@ -12,9 +13,10 @@
 </section>
 </template>
 <script setup lang="ts">
+import EventMap from './EventMap.vue'
 import {ref,computed} from 'vue'
-import {type Session,type Step,clock} from '../../../shared-types/records'
-const props=defineProps<{session:Session}>(),emit=defineEmits<{seek:[step:Step]}>()
+import {type Session,type Note,type Step,clock} from '../../../shared-types/records'
+const props=defineProps<{session:Session}>(),emit=defineEmits<{seek:[step:Step];select:[note:Note]}>()
 const axis=ref('Clock time'),kind=ref('All'),filter=ref('')
 const items=computed(()=>{
  const failures=new Set<string>()
