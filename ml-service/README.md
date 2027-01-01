@@ -199,6 +199,22 @@ The rules are plain language in `prompts/`:
 - `conversation_marks.txt`: find the errors of the person and their repair.
 - `conversation_inside.txt`: find smaller groups inside a group.
 
+**Fixed text in files (llama.cpp).** The beginning of each prompt never changes.
+Within one task the server reads it only once, but at each change of the task a
+slow machine reads it again. Start llama.cpp with one slot and a folder of its own:
+
+```sh
+llama-server ... --parallel 1 --slot-save-path /path/to/folder/
+```
+
+Then `prompt_head.py` saves the fixed text of each task as a file there and loads it
+whenever that task begins. There are at most six files per model, each as large as the
+KV cache of its text (roughly 100 to 350 MB for Qwen3-8B with 16-bit cache). They hold
+only our prompts, nothing from a recording. A changed prompt replaces its file. Without
+the option, or with `AUTODOCS_SLOT_CACHE=off`, requests are sent as before. The log says
+what was loaded, read and saved ("prompt head model1: loaded 2100 tokens in 1.9 s").
+
+
 Model 1 also gets the text of an input in one piece, with backspaces applied as
 every terminal does. With other special keys (arrows, Tab) only the terminal
 knows the result. `input_line.py` reads the finished line from what the terminal
