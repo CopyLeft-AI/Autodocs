@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Exercise goal navigation, window sizes and scoring in Chromium
 - Play the annotation game from the editor review queue
 - Display private review points, rank and correction counts in Account settings
 - Connect Julia’s terminal annotation game to workspace permissions, history and private scores
@@ -78,6 +79,7 @@ All notable changes to this project are documented here, following
 ## Previous implementation before the rewrite
 
 ### Added
+- Exercise goal navigation, window sizes and scoring in Chromium
 - Play the annotation game from the editor review queue
 - Display private review points, rank and correction counts in Account settings
 - Connect Julia’s terminal annotation game to workspace permissions, history and private scores
