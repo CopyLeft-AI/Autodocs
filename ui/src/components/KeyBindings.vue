@@ -1,6 +1,7 @@
 <template>
  <div class="stack">
     <p>Select an action, then press the key to use for it. Press Tab to leave a field. Escape closes this window.</p>
+    <p>Tree · click for the last item, right-click for the start. With an event selected, A and E seek to those boundaries in start-to-end order. Shift+A and Shift+E mark a range. Comma and period step through entries.</p>
     <p>Control with Left or Right seeks by five seconds. Control with Z undoes an edit. Add Shift to redo.</p>
     <div class="between" v-for="name of ids" :key="name">
         <label :for="'key-'+name">{{commands[name][0]}}</label>

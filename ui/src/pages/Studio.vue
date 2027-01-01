@@ -19,7 +19,7 @@
  </div>
  <div class="work" :class="{vertical}">
     <aside class="left scroll" :class="{hidden:mobile!=='Steps'}">
-        <div class="tabs"><button v-for="name of ['Steps','Outline','Graphs','Queue']" :key="name" :class="{active:left===name}" @click="left=name">{{name}}</button></div>
+        <div class="tabs"><button v-for="name of ['Steps','Outline','Graphs','Queue']" :key="name" :class="{active:left===name}" @click="left=name">{{name==='Outline'?'Tree':name}}</button></div>
         <Graphs v-if="left==='Graphs'" :session="s" @seek="selectStep"/>
         <ReviewQueue v-else-if="left==='Queue'" :session="s" @select="selectNote" @action="revise"/>
         <template v-else>
@@ -34,7 +34,7 @@
                 <label>Detail
                     <select v-model.number="depth"><option :value="-1">All levels</option><option v-for="d in depths" :key="d" :value="d">{{d===0?'Top level':'Through level '+d}}</option></select>
                 </label>
-                <button v-for="n of outline" :key="n.id" class="line" :class="{current:note?.id===n.id}" :style="{paddingLeft:8+Math.min(n.depth,6)*12+'px'}" @click="selectNote(n)">
+                <button v-for="n of outline" :key="n.id" class="line" :class="{current:note?.id===n.id}" :style="{paddingLeft:8+Math.min(n.depth,6)*12+'px'}" title="Show last item · Right-click for start" @click="visit(n,true)" @contextmenu.prevent="visit(n,false)">
                     <time>{{clock(n.start)}}</time><span>{{n.text}}</span>
                 </button>
                 <small v-if="!outline.length">Select a range and press C to add an annotation.</small>
@@ -126,6 +126,20 @@ const filtered=computed(()=>s.value?.steps.filter(row=>matches(row.command+' '+r
 const depth=ref(-1),depths=computed(()=>Array.from(new Set(s.value?.notes.map(n=>n.depth))).sort((a,b)=>a-b))
 const outline=computed(()=>s.value?.notes.filter(n=>(depth.value<0||n.depth<=depth.value)&&matches(n.text)).sort((x,y)=>x.start-y.start)??[])
 function selectStep(row:Step){select(row);right.value='Review';mobile.value='Replay'}
+function lastItem(item:Note){
+ const frames=s.value!.recording.frames
+ let low=0,high=frames.length
+ while(low<high){
+    const mid=(low+high)>>>1
+    if(frames[mid][0]<=item.end)low=mid+1
+    else high=mid
+ }
+ return low&&frames[low-1][0]>=item.start?frames[low-1][0]:item.end
+}
+function visit(item:Note,end:boolean){
+ selectNote(item)
+ if(end)seek(lastItem(item))
+}
 function selectNote(item:Note){select(item);right.value='Review';mobile.value='Review'}
 function create(kind:string){
  if(!editable.value||!s.value)return
@@ -188,6 +202,18 @@ function keys(e:KeyboardEvent):void{
     if(k==='arrowleft'||k==='arrowright'){e.preventDefault();seek(at.value+(k==='arrowright'?5:-5))}
     if(k==='z'&&editable.value){e.preventDefault();void revert(e.shiftKey).catch(notify)}
     return
+ }
+ if((k===','||k==='.')&&!Object.values(custom.value).includes(k)){
+    e.preventDefault()
+    if(playing.value)toggle()
+    seek(seek_frame(s.value.recording.frames,at.value,k==='.'))
+    return
+ }
+ if(e.shiftKey&&(k==='a'||k==='e')&&editable.value){
+    e.preventDefault();mark(k==='a'?'a':'b');return
+ }
+ if(!e.shiftKey&&note.value&&((k==='a'&&custom.value.start==='a')||(k==='e'&&!Object.values(custom.value).includes(k)))){
+    e.preventDefault();seek(k==='a'?note.value.start:lastItem(note.value));return
  }
  if(k===' '&&(e.target as Element)?.closest('button,a'))return
  const name=ids.find(id=>custom.value[id]===k)??(k==='+'&&custom.value.expand==='='?'expand':undefined)
