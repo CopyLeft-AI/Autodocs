@@ -64,7 +64,7 @@ def _authorized(request: Request) -> bool:
 def build_trace_transfer_router(
     store: JobStore,
 ) -> APIRouter:
-    """Register a private, read-only route bound to one JobStore."""
+    """Register the private read and acknowledge routes of one JobStore."""
 
     router = APIRouter(include_in_schema=False)
 
@@ -123,5 +123,50 @@ def build_trace_transfer_router(
         response.headers["X-Content-Type-Options"] = "nosniff"
 
         return batch
+
+    @router.post(
+        "/internal/jobs/{job_id}/inference-traces/acknowledge",
+        include_in_schema=False,
+        status_code=204,
+    )
+    async def acknowledge_inference_traces(
+        job_id: UUID,
+        request: Request,
+    ) -> Response:
+        """Erase traces the web app has committed to its database."""
+        if not _authorized(request):
+            raise HTTPException(status_code=404, detail="Not found")
+
+        # Read the body only after the token check, so that a validation error
+        # does not reveal the endpoint.
+        try:
+            body = await request.json()
+            trace_ids = [str(UUID(value)) for value in body["ids"]]
+        except (ValueError, TypeError, KeyError, AttributeError) as error:
+            raise HTTPException(
+                status_code=422, detail="Invalid acknowledgement"
+            ) from error
+        if not 1 <= len(trace_ids) <= MAX_TRANSFER_BATCH:
+            raise HTTPException(
+                status_code=422, detail="Invalid acknowledgement"
+            )
+
+        try:
+            await store.acknowledge_inference_traces(str(job_id), trace_ids)
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail="Not found") from error
+        except TraceExportNotReady as error:
+            raise HTTPException(
+                status_code=409,
+                detail="Inference trace export is not finalized",
+            ) from error
+        except (OSError, ValueError) as error:
+            raise HTTPException(
+                status_code=500, detail="Private trace removal failed"
+            ) from error
+
+        return Response(
+            status_code=204, headers={"Cache-Control": "no-store"}
+        )
 
     return router

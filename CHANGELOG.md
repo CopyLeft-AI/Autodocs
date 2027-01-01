@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Erase trace files on the ML server after import
 - Make the thinking limits configurable
 - Make thinking a per-job choice and keep jobs deletable
 - Inspect model thinking and output
