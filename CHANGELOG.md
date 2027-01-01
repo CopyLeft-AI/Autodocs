@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Run conversation analysis with the selected workspace profiles and stream traces to the inspector
 - Recover input timing only from confirmed visible echoes and drop it on private timelines
 - Exercise goal navigation, window sizes and scoring in Chromium
 - Play the annotation game from the editor review queue
@@ -80,6 +81,7 @@ All notable changes to this project are documented here, following
 ## Previous implementation before the rewrite
 
 ### Added
+- Run conversation analysis with the selected workspace profiles and stream traces to the inspector
 - Recover input timing only from confirmed visible echoes and drop it on private timelines
 - Exercise goal navigation, window sizes and scoring in Chromium
 - Play the annotation game from the editor review queue

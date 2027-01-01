@@ -10,6 +10,7 @@ import {local,settings,visible,selected} from '../settings'
 import {Capacity,EventSignal} from './capacity'
 import {prompt,version} from './prompts'
 import {expire,record_trace,discard} from './retention'
+import {runConversation} from './studio-worker'
 import {hosted} from './legacy'
 import {infer,ProviderError} from './client'
 
@@ -74,7 +75,7 @@ function persisted(j:Work):void{
     if(j.state!=='running')for(const notify of listeners.get(j.id)??[])queueMicrotask(notify)
 }
 const message=(j:Work,text:string)=>{j.log=[...j.log.slice(-199),now().slice(11,19)+' UTC  '+text]}
-const options=z.object({boundaryProfile:z.string().uuid().optional(),annotateProfile:z.string().uuid().optional(),boundaryModel:z.string().optional(),annotateModel:z.string().optional(),summaryWordLimit:z.number().int().min(5).max(500).default(65),allowThinking:z.boolean().default(false),rules:z.boolean().default(false)})
+const options=z.object({promptStyle:z.enum(['trained','conversation']).optional(),boundaryProfile:z.string().uuid().optional(),annotateProfile:z.string().uuid().optional(),boundaryModel:z.string().optional(),annotateModel:z.string().optional(),summaryWordLimit:z.number().int().min(5).max(500).default(65),allowThinking:z.boolean().default(false),rules:z.boolean().default(false)})
 export function jobs(p:Person,id?:string):Job[]{
     const rows=id?all<Stored>('SELECT data FROM jobs WHERE person=? AND id=?',p.id,id):all<Stored>('SELECT data FROM jobs WHERE person=? ORDER BY rowid DESC',p.id)
     return rows.map(state).filter(j=>rights(j.session,p.id)).map(stored=>{
@@ -101,12 +102,16 @@ export function start(session:string,p:Person,input:unknown):string{
         m.model=name
         requireThat(local(m)||(cfg.allowCloud&&s.allowCloud),'Remote processing requires workspace and recording consent',403)
     }
+    if(!v.rules&&cfg.annotate.provider!=='legacy'&&(v.promptStyle??cfg.promptStyle)==='conversation'){
+        requireThat(!['rules','legacy'].includes(cfg.boundaries.provider)&&cfg.annotate.provider!=='rules','Choose two models for conversation analysis')
+        opt.promptStyle='conversation'
+    }else opt.promptStyle='trained'
     const j:Work={id:uuid(),title:s.title,session,created:now(),person:p.id,ownerName:p.name,options:opt,config:visible(cfg,true),total:s.steps.length,state:'queued',scanned:0,written:0,events:0,retries:0,elapsed:0,eta:null,error:'',next:0,preview:[],traces:[],decisions:[],instructions:[],current:'',log:[],usage:{rss:0,cpu:0}}
     requireThat(cfg.boundaries.provider!=='legacy'||cfg.annotate.provider==='legacy','The hosted pipeline must be selected for descriptions')
     j.config.terms=[]
     delete j.config.boundaries.ssh
     delete j.config.annotate.ssh
-    j.protocol=version
+    j.protocol=opt.promptStyle==='conversation'?'conversation':version
     j.sourceRevision=s.revision
     j.retention=cfg.keepTraces?'enabled':'off'
     message(j,'Queued by '+p.name)
@@ -315,6 +320,14 @@ async function run(j:Work,controller:AbortController):Promise<void>{
             }finally{release()}
             for(const n of j.preview)n.job=j.id
             j.scanned=j.total;j.written=j.events=j.preview.length
+        }else if(j.options.promptStyle==='conversation'){
+            const cfg=settings(),release=await slots(local(j.config.annotate),cfg).acquire(signal)
+            try{
+                await runConversation(j,s,signal,()=>{
+                    check(j,signal)
+                    if(!local(j.config.annotate)||!local(j.config.boundaries))requireThat(settings().allowCloud&&readSession(j.session,j.person,'editor').allowCloud,'Remote permission was withdrawn',403)
+                },update)
+            }finally{release()}
         }else await pipeline(j,signal,s.steps,update)
         check(j,signal)
         db.transaction(()=>{

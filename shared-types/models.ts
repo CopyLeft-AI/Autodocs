@@ -12,6 +12,7 @@ export interface Model {
     revision?:string; inputPrice?:number; outputPrice?:number; raw?:boolean
 }
 export interface Settings {
+    promptStyle?:'trained'|'conversation'
     boundaries:Model; annotate:Model; concurrency:number; requests:number; maxRetries:number
     localRequests?:number
     profiles?:ModelProfile[]
@@ -21,7 +22,7 @@ export interface Settings {
 export interface ModelProfile {id:string;stage:Stage;name:string;model:Model}
 export interface Quota {active:number;waiting:number;limit:number}
 export interface Diagnostics {recordings:Quota;local:Quota;remote:Quota;boundaries:string;descriptions:string;whisper:boolean;embeddings:boolean;uptime:number}
-export interface RunOptions {boundaryModel:string;annotateModel:string;allowThinking:boolean;summaryWordLimit:number;rules:boolean;boundaryProfile?:string;annotateProfile?:string}
+export interface RunOptions {promptStyle?:'trained'|'conversation';boundaryModel:string;annotateModel:string;allowThinking:boolean;summaryWordLimit:number;rules:boolean;boundaryProfile?:string;annotateProfile?:string}
 export type Stage='boundaries'|'annotate'
 export type JobState='queued'|'running'|'waiting'|'paused'|'cancelled'|'failed'|'complete'
 export interface Trace {stage:Stage;index:number;attempt:number;model:string;prompt:string;reasoning:string;answer:string;error?:string;elapsed:number;at:string;usage:Record<string,number>;finish?:string;settings?:Record<string,unknown>}

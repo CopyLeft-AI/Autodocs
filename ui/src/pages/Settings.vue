@@ -60,6 +60,7 @@
         <label>Parallel local requests<input type="number" min="1" max="32" v-model.number="config.localRequests"></label>
         <label>Parallel remote requests<input type="number" min="1" max="64" v-model.number="config.requests"></label>
         <label>Retries after an interruption<input type="number" min="0" max="12" v-model.number="config.maxRetries"></label>
+        <label>How models read recordings<select v-model="config.promptStyle"><option value="trained">Sliding windows</option><option value="conversation">Conversation · events, goals and outcomes</option></select></label>
         <label><input type="checkbox" v-model="config.sharedPrefix">Shared terminal instructions</label>
         <label><input type="checkbox" v-model="config.keepTraces">Keep prompts and responses for inspection</label>
         <label v-if="config.keepTraces">Remove traces after hours<input type="number" min="1" max="720" v-model.number="config.traceHours"></label>

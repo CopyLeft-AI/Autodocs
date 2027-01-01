@@ -19,6 +19,9 @@
         </label>
         <small>{{model(stage).provider}} · {{model(stage).local?'On this server':'Remote provider'}} · {{model(stage).context}} tokens of context</small>
     </div>
+    <label v-if="canReadConversation">How models read recordings
+        <select v-model="options.promptStyle"><option value="trained">Sliding windows</option><option value="conversation">Conversation · events, goals and outcomes</option></select>
+    </label>
     <label>Maximum words per explanation<input type="number" v-model.number="options.summaryWordLimit" min="5" max="500"></label>
     <label><input v-model="options.allowThinking" type="checkbox">Allow thinking on supported models</label>
     <small v-if="config.keepTraces">This workspace stores model prompts and responses for inspection.</small>
@@ -56,17 +59,19 @@ function pick(stage:Stage,id:string):void{
     options[stage==='boundaries'?'boundaryProfile':'annotateProfile']=id||undefined
     options[stage==='boundaries'?'boundaryModel':'annotateModel']=model(stage).model
 }
+const canReadConversation=computed(()=>config.value&&stages.every(key=>!['legacy','rules'].includes(model(key).provider)))
 const blocked=computed(()=>config.value&&stages.some(key=>!model(key).local)&&!(config.value.allowCloud&&props.session.allowCloud))
 watch(show,async value=>{
     if(!value)return
     const c=await api.settings()
     config.value=c
     for(const stage of stages)pick(stage,'')
+    options.promptStyle=c.promptStyle??'trained'
     options.summaryWordLimit=c.summaryWordLimit??65
 },{immediate:true})
 async function begin(rules:boolean){
  busy.value=true
- try{const j=await api.analyze(props.session,{...options,rules});emit('started',j.id);show.value=false}
+ try{const j=await api.analyze(props.session,{...options,rules,promptStyle:canReadConversation.value?options.promptStyle:'trained'});emit('started',j.id);show.value=false}
  finally{busy.value=false}
 }
 </script>

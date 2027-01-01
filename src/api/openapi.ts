@@ -26,7 +26,7 @@ const forms:Record<string,Record<string,unknown>>={
     automation:{note:str,event:str,preimage:str,revision:num},
     devices:{label:str,days:num},
     uploads:{size:num,hashes:array()},complete:{title:str,project:str,source:str,archive:yes,preview:yes,retainOriginal:yes},
-    analysis:{rules:yes,boundaryModel:str,annotateModel:str,boundaryProfile:str,annotateProfile:str,allowThinking:yes,summaryWordLimit:num},
+    analysis:{rules:yes,promptStyle:{type:'string',enum:['trained','conversation']},boundaryModel:str,annotateModel:str,boundaryProfile:str,annotateProfile:str,allowThinking:yes,summaryWordLimit:num},
     timeline:{revision:num,action:{type:'string',enum:['split','join','resume','decision','restore','challenge']},id:str,ids:{type:'array',items:str},at:num,start:num,end:num,with:str,index:num,status:str,reason:str},
     live:{title:str,control:yes,header:{type:'object',example:{version:2,width:80,height:24}}},
     shares:{email:str,role:{type:'string',enum:['editor','viewer','remove']},days:num},

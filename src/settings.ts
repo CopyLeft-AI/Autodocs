@@ -27,6 +27,7 @@ const schema=z.object({
     profiles:z.array(z.object({id:z.string().uuid(),stage:z.enum(['boundaries','annotate']),name:z.string().trim().min(1).max(80),model})).max(80).default([]),
     traceHours:positive(720).default(24),summaryWordLimit:positive(500).default(65),
     boundaries:model,annotate:model,concurrency:positive(32),requests:positive(64),maxRetries:z.number().int().min(0).max(12),
+    promptStyle:z.enum(['trained','conversation']).default('trained'),
     sharedPrefix:z.boolean(),terms:z.array(z.string().min(1).max(256)).max(200),allowCloud:z.boolean(),keepTraces:z.boolean(),allowOriginal:z.boolean()
 })
 const defaults=(name:string,output:number,thinking:number):Model=>({provider:'rules',model:name,url:defaults_by_source.rules,alternatives:[],context:8192,output,thinking,temperature:0,threads:4,timeout:120,attempts:3,local:true,effort:'low'})
@@ -38,7 +39,7 @@ const old_model=z.object({
 })
 const old_file=z.object({
     steps:z.object({boundaries:old_model.optional(),annotate:old_model.optional()}).optional(),
-    processing:z.object({maxConcurrentJobs:z.number().optional(),remoteApiConcurrency:z.number().optional(),inferenceLocation:z.string().optional()}).optional()
+    processing:z.object({promptStyle:z.enum(['trained','conversation']).optional(),maxConcurrentJobs:z.number().optional(),remoteApiConcurrency:z.number().optional(),inferenceLocation:z.string().optional()}).optional()
 })
 /** Translate the original service's two independent provider configurations in memory. */
 function environment_model(boundary:boolean,stored?:z.infer<typeof old_model>):Model{
@@ -85,7 +86,7 @@ function read_config():Settings{
     return schema.parse({boundaries,annotate,concurrency:old.processing?.maxConcurrentJobs??Number(process.env.AUTODOCS_MAX_CONCURRENT_JOBS||3),
         requests:old.processing?.remoteApiConcurrency??Number(process.env.AUTODOCS_REMOTE_API_CONCURRENCY||8),
         summaryWordLimit:old.steps?.annotate?.summaryWordLimit??Number(process.env.SUMMARY_WORD_LIMIT||65),
-        maxRetries:3,sharedPrefix:false,terms:[],allowCloud:false,keepTraces:false,allowOriginal:true})
+        maxRetries:3,promptStyle:old.processing?.promptStyle??process.env.AUTODOCS_PROMPT_STYLE??"trained",sharedPrefix:false,terms:[],allowCloud:false,keepTraces:false,allowOriginal:true})
 }
 export function local(m:Model):boolean{
     if(m.provider==='ssh')return false

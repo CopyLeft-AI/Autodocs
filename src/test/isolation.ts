@@ -5,7 +5,7 @@ import {join} from 'node:path'
 /** Configure synthetic workspaces before importing anything that can open the store or call a provider. */
 export function isolate(root:string,port:number):string {
     const base='http://127.0.0.1:'+port
-    const harness=new Set(['AUTODOCS_BIN','AUTODOCS_OUTPUT','AUTODOCS_TEST_PORT'])
+    const harness=new Set(['AUTODOCS_BIN','AUTODOCS_PYTHON','AUTODOCS_OUTPUT','AUTODOCS_TEST_PORT'])
     for(const name of Object.keys(process.env)){
         if(harness.has(name))continue
         if(/^(AUTODOCS_|CLOUDTEMPLE_|GOOGLE_CLIENT_|LDAP_|LLAMACPP_|MODEL[01]_|OLLAMA_|OPENAI_|SUMMARY_WORD_LIMIT$|MAX_NEW_TOKENS$)/.test(name)){

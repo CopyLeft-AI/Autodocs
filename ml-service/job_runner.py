@@ -19,7 +19,7 @@ import model1
 import outcomes
 import parser0
 from concurrency import RequestLimiter, effective_concurrency
-from config import StepConfig, load_config
+from config import ServiceConfig, StepConfig, load_config
 from event_stream import EventSplitter
 from inference_retry import IncompleteInferenceResponse, can_retry, checkpoint, error_detail, observer
 from job_control import JobControl
@@ -239,7 +239,7 @@ class JobRunner:
                 self.job_tasks.pop(job_id, None)
                 self.controls.pop(job_id, None)
 
-    async def _run(self, job_id: str) -> None:
+    async def _run(self, job_id: str, config: ServiceConfig | None = None) -> None:
         control = self._control(job_id)
         state = await self.store.status(job_id)
         if state["status"] == "cancelled":
@@ -248,7 +248,7 @@ class JobRunner:
         await self.store.stage(job_id, "parse", 1, "Reading and validating the asciinema recording.")
         # Settings are read once per job, so editing the configuration never
         # changes a job that is already running.
-        config = load_config()
+        config = config or load_config()
         boundary_step, annotate_step = apply_options(config, state.get("options"))
         conversation = boundary_step.prompt_style == "conversation"
         if conversation:
