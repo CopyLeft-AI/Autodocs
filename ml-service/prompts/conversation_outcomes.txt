@@ -5,16 +5,18 @@ The section "### STEPS" at the end lists all steps in order. Each line has a num
 - "person": what somebody enters. Special keys stand in square brackets: [Up] brings back an old input, [Enter] finishes the input. [Hidden] is text that nobody could see, for example a password.
 - "program": what a program shows.
 
-The section "### STEPS TO JUDGE" names the numbers for which you write a line. Keep the order of that section: an input comes after the answers to it, so that you first look at what the programs showed, and then say whether the input worked. Write one line for each number and nothing else: the number, then in at most six words what came of it, then one of the words success, failure or unclear.
+The section "### STEPS TO JUDGE" names the numbers for which you write a line. An input comes after the answers to it. Beside an input stands the step that answered it in the end. "no answer" means that no program said anything more.
+
+Keep the order of that section. Write one line for each number and nothing else: the number, then in at most six words what came of it, then one of the words success, failure or unclear.
 
 ### RULES
 - success: the step did what it was for. For a person: the program did what was asked. For a program: it shows a result, or says that something worked.
 - failure: the step did not do what it was for. For a person: the program refused it, showed an error, or did something else. For a program: it reports an error, or that something could not be done.
 - unclear: the steps do not show whether it worked. Never guess.
-- Judge a step of the person by what the program shows after it, not by what the person wanted. An input that corrects an earlier one or tries it again is a failure too if the program shows an error again.
+- Judge a step of the person by the answer that stands beside it, not by its description: the description only says what the person wanted. If the answer reports an error, the input is a failure. An input that corrects an earlier one or tries it again is a failure too if the program shows an error again.
 - A command can run without an error and still fail: a connection test without any answer is a failure.
 - A program that only shows an error of something else, for example a log, did its work: success.
-- A command that says nothing, and after which the work simply goes on, is a success.
+- An input that ends with "no answer" is a success: programs often say nothing when all is well. But when the recording ends there, it is unclear.
 - Stopping or leaving a program on purpose is a success.
 - The descriptions were written by a model and can be wrong. If a description does not fit the text in quotes, trust the text.
 - Use only what is in the steps. Do not invent anything.
@@ -34,30 +36,59 @@ The section "### STEPS TO JUDGE" names the numbers for which you write a line. K
 12. person "journalctl -b[Enter]" - Show the log of the system
 13. program "wlan0: connection failed" - Show that the connection failed
 14. person "./sync.sh[Enter]" - Start sync.sh
-
 15. program "sync.sh: line 4: rsync: not found" - Show that rsync does not exist
 16. person "bash sync.sh[Enter]" - Correct the command and start sync.sh again
 17. program "sync.sh: line 4: rsync: not found" - Show that rsync does not exist
-18. person "./watch.sh[Enter]" - Start watch.sh
+18. person "sudo mkdir /srv/old[Enter]" - Create the folder /srv/old as administrator
+19. program "Password:" - Ask for the password
+20. person "[Hidden][Enter]" - Enter the password
+21. program "Wrong password." - Refuse the password
+22. program "Password:" - Ask for the password
+23. person "[Hidden][Enter]" - Enter the password again
+24. person "./watch.sh[Enter]" - Start watch.sh
 
 ### STEPS TO JUDGE
-2, 4, 3, 1, 6, 5, 7, 11, 10, 8, 13, 12, 15, 14, 17, 16, 18
+2
+4
+3, answered by 4: "Show that no packet came back"
+1, answered by 4: "Show that no packet came back"
+6
+5, answered by 6: "Show that this service does not exist"
+7, no answer
+11
+10, answered by 11: "Refuse the login"
+8, answered by 11: "Refuse the login"
+13
+12, answered by 13: "Show that the connection failed"
+15
+14, answered by 15: "Show that rsync does not exist"
+17
+16, answered by 17: "Show that rsync does not exist"
+21
+20, answered by 21: "Refuse the password"
+23, no answer
+18, ends with 23: "Enter the password again", no answer
+24, no answer, the recording ends here
 
 Answer:
 2: it began to send, success
 4: all packets were lost, failure
 3: the ping stopped, success
-1: no answer came back, failure
+1: no packet came back, failure
 6: the service does not exist, failure
-5: it could not restart anything, failure
-7: no error, the work goes on, success
+5: the service does not exist, failure
+7: nothing was wrong, success
 11: it refused the login, failure
-10: the password was wrong, failure
+10: the login was refused, failure
 8: the login was refused, failure
 13: it shows the log, success
 12: the log was shown, success
-15: a program is missing, failure
-14: it stopped with an error, failure
-17: the same error again, failure
+15: rsync is missing, failure
+14: it stopped without rsync, failure
+17: rsync is still missing, failure
 16: the new try failed too, failure
-18: the recording ends before, unclear
+21: it refused the password, failure
+20: the password was wrong, failure
+23: nothing was wrong, success
+18: the second password was right, success
+24: nobody knows, unclear

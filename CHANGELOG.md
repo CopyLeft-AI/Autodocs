@@ -71,6 +71,7 @@ All notable changes to this project are documented here, following
 - Failed or cancelled analyses can be deleted from their own panel.
 
 ### Fixed
+- When Model 1 judges whether an input worked, the answer of the program stands beside it. Before, it wrote "no error" for a command although the next step showed one.
 - Model 1 judges an input after the answers to it, and looks into long commands before it names the goals. So an input, a command or a goal that ended with an error is no longer called a success because it began well.
 - A hidden password is not described as an empty input any more.
 - The analysis knows the width of the terminal window, also when it changes (prompt style "conversation"). An input that is longer than one row of the window is read whole, as the terminal showed it; before, the models did not get the finished line.

@@ -13,7 +13,7 @@ First write one line for all steps together: what the command did and how it end
 - A smaller group is two or more steps that follow each other directly and do one thing together, for example a question of the program and the answer of the person, or the keys that change one place in a file.
 - Write only groups that help the reader. If the steps are easy to read one by one, write only the first line.
 - Smaller groups do not overlap. A step that belongs to none is left out. A single step is no group, but a line with "N times in a row" can be one: write its number twice, for example "105 to 105, success".
-- success means that what the steps were for was reached in the end, also when a try before it failed. failure means that it was not reached, or that the last try failed. unclear means that the steps do not show it. Do not guess.
+- success means that what the steps were for was reached in the end, also when a try before it failed. failure means that it was not reached, or that the last try failed. The end decides: after a wrong password and then the right one, the whole command is a success. unclear means that the steps do not show it. Do not guess.
 - The name of the whole command says what it was good for, not which keys were pressed: never "Recall the previous command", but for example "Read the log file app.log page by page".
 - Each name says something different. Never repeat the name of the whole command.
 - The descriptions were written by a model and can be wrong. If a description does not fit the text in quotes, trust the text.
