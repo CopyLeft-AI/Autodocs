@@ -81,6 +81,13 @@ Segment: <user_input>n[Enter]</user_input>
 Answer: {"input": "n", "annotation": "Answer no: do not remove the 3 files", "listens": "shell", "depth": 0}
 
 <still_open>nothing</still_open>
+<program>login</program>
+<screen_before>Password:</screen_before>
+<typed>[Hidden]</typed>
+Segment: <user_input>[Hidden][Enter]</user_input>
+Answer: {"input": "[Hidden]", "annotation": "Enter the password", "listens": "shell", "depth": 0}
+
+<still_open>nothing</still_open>
 <program>rm</program>
 <last_input>n[Enter]</last_input>
 Segment: <system_output>Nothing removed.</system_output>

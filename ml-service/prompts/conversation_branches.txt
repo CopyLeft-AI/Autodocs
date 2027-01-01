@@ -2,7 +2,7 @@ We describe a terminal recording for a reader. The recording is already cut into
 
 ### YOUR TASK: FIND THE GOALS
 The section "### STEPS" at the end lists all steps in order. Each line has a number, then who acts, then the beginning of the text from the recording in quotes, and then the description.
-- "person": a command that somebody entered, with everything that happened until the next command. After "Then:" stands what the programs showed or asked and how the person answered. Special keys stand in square brackets: [Backspace] deletes the character before it, [Up] brings back an old input, [Enter] finishes the input.
+- "person": a command that somebody entered, with everything that happened until the next command. After "Then:" stands what the programs showed or asked and how the person answered; "(failure)" marks what did not work. Special keys stand in square brackets: [Backspace] deletes the character before it, [Up] brings back an old input, [Enter] finishes the input.
 - "program": what a program shows by itself.
 - "group": several steps that you already put together.
 - "Result:" at the end of a line says whether the step worked: success, failure or unclear.
@@ -24,13 +24,13 @@ Write one line for each goal and nothing else: what the person wanted to reach, 
 ### EXAMPLE 1
 1. person "cat notes.txt[Enter]" - Read the notes. Then: Show the plan for today. Result: success.
 2. person "grep disk app.log[Enter]" - Search the log for the word disk. Then: Show two disk errors. Result: success.
-3. person "fd -h[Enter]" - Run the unknown command fd. Then: Show that fd does not exist. Result: failure.
+3. person "fd -h[Enter]" - Run the unknown command fd. Then: Show that fd does not exist (failure). Result: failure.
 4. person "df -h[Enter]" - Check the free disk space. Then: Show that the main disk is 98% full. Result: success.
 5. person "rm old.iso[Enter]" - Delete the file old.iso. Result: success.
 6. person "df -h[Enter]" - Check the free disk space. Then: Show that the main disk is 71% full. Result: success.
 7. person "adduser anna[Enter]" - Create the user anna. Then: Ask for a password; Leave the password empty; Confirm the new user. Result: success.
-8. person "mount /dev/sdb1 /mnt[Enter]" - Mount the USB stick. Then: Show that the device does not exist. Result: failure.
-9. person "mount /dev/sdc1 /mnt[Enter]" - Mount another device. Then: Show that the device does not exist. Result: failure.
+8. person "mount /dev/sdb1 /mnt[Enter]" - Mount the USB stick. Then: Show that the device does not exist (failure). Result: failure.
+9. person "mount /dev/sdc1 /mnt[Enter]" - Mount another device. Then: Show that the device does not exist (failure). Result: failure.
 
 Answer:
 Read the plan for today: 1 to 1, success
@@ -39,7 +39,7 @@ Create a user for Anna: 7 to 7, success
 Mount the USB stick: 8 to 9, failure
 
 ### EXAMPLE 2
-1. person "make[Enter]" - Build the program. Then: Show an error in main.c. Result: failure.
+1. person "make[Enter]" - Build the program. Then: Show an error in main.c (failure). Result: failure.
 2. person "vi main.c[Enter]" - Open main.c. Then: Show the file; Delete a line; Save the file and leave. Result: success.
 3. person "make[Enter]" - Build the program. Then: Show that the program was built. Result: success.
 

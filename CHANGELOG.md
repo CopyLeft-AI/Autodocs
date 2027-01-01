@@ -71,6 +71,8 @@ All notable changes to this project are documented here, following
 - Failed or cancelled analyses can be deleted from their own panel.
 
 ### Fixed
+- Model 1 judges an input after the answers to it, and looks into long commands before it names the goals. So an input, a command or a goal that ended with an error is no longer called a success because it began well.
+- A hidden password is not described as an empty input any more.
 - The analysis knows the width of the terminal window, also when it changes (prompt style "conversation"). An input that is longer than one row of the window is read whole, as the terminal showed it; before, the models did not get the finished line.
 - Typing inside of a line is one input: the rest of the line, which the terminal draws again after each key, is no output of a program. An input that [Up] brings back is shown whole, and not only the part that differs from the one before.
 - What a command such as `echo` repeats is its output, and no longer lost as an echo of the keys.
