@@ -21,7 +21,10 @@
     <aside class="left scroll" :class="{hidden:mobile!=='Steps'}">
         <div class="tabs"><button v-for="name of ['Steps','Outline','Graphs','Queue']" :key="name" :class="{active:left===name}" @click="left=name">{{name==='Outline'?'Tree':name}}</button></div>
         <Graphs v-if="left==='Graphs'" :session="s" @select="selectNote" @seek="selectStep"/>
-        <ReviewQueue v-else-if="left==='Queue'" :session="s" @select="selectNote" @action="revise"/>
+        <template v-else-if="left==='Queue'">
+            <ReviewGame v-if="editable" :session="s" :at="at" :a="a" :b="b" :reload="reload" @select="selectNote"/>
+            <ReviewQueue :session="s" @select="selectNote" @action="revise"/>
+        </template>
         <template v-else>
             <details v-if="job?.preview.length" open><summary>AI, running · {{job.preview.length}}</summary>
                 <button v-for="n in job.preview" :key="n.id" class="line" @click="showPreview(n)"><time>{{clock(n.start)}}</time>{{n.text}}</button>
@@ -111,6 +114,7 @@ import NoteEditor from '../components/NoteEditor.vue'
 import Evidence from '../components/Evidence.vue'
 import SessionDetails from '../components/SessionDetails.vue'
 import Graphs from '../components/Graphs.vue'
+import ReviewGame from '../components/ReviewGame.vue'
 import ReviewQueue from '../components/ReviewQueue.vue'
 import {bindings,defaults,ids,seek_frame} from '../services/shortcuts'
 import {useWorkspace} from '../stores/workspace'

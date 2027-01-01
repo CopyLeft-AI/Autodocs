@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Play the annotation game from the editor review queue
 - Display private review points, rank and correction counts in Account settings
 - Connect Julia’s terminal annotation game to workspace permissions, history and private scores
 - Validate the hosted summary and save the selected conversation endpoint immediately
@@ -77,6 +78,7 @@ All notable changes to this project are documented here, following
 ## Previous implementation before the rewrite
 
 ### Added
+- Play the annotation game from the editor review queue
 - Display private review points, rank and correction counts in Account settings
 - Connect Julia’s terminal annotation game to workspace permissions, history and private scores
 - Validate the hosted summary and save the selected conversation endpoint immediately
