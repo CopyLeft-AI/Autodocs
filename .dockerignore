@@ -16,3 +16,8 @@ ui/node_modules/
 **/.env*
 **/*.sqlite*
 **/node_modules/
+!ml-service/
+!ml-service/*.py
+!ml-service/requirements.txt
+!ml-service/prompts/
+!ml-service/prompts/*.txt
