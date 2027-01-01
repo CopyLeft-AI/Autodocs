@@ -13,6 +13,7 @@ import mcp from './routes/mcp'
 import collaboration from './routes/collaboration'
 import guides from './routes/guides'
 import legacy from './routes/legacy'
+import game from './routes/game'
 import evaluation from './routes/evaluation'
 import excerpts from './routes/excerpts'
 import uploads from './routes/uploads'
@@ -30,7 +31,7 @@ export function application(){
     const app=express()
     app.disable('x-powered-by')
     app.use(guard)
-    const routers=[accounts,oidc,recordings,live,knowledge,search,mcp,collaboration,guides,legacy,evaluation,excerpts,uploads]
+    const routers=[accounts,oidc,recordings,live,knowledge,search,mcp,collaboration,guides,legacy,game,evaluation,excerpts,uploads]
     app.use('/api',express.json({limit:'192mb'}),...routers)
     app.get('/ml-service/docs',(req,res)=>{admin(req);res.redirect('/api/docs#/legacy')})
     app.get('/ml-service/openapi.json',(req,res)=>{admin(req);res.json(specification([legacy]))})

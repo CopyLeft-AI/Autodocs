@@ -19,6 +19,23 @@ describe('isolated AutoDocs workspace',()=>{
     afterAll(()=>close?.())
     const upload=async(cast=recording)=>'/sessions/'+(await owner.send<Data>('/sessions',{cast,separate:true,retainOriginal:true,consent:'synthetic',license:'CC0-1.0'},201)).id
 
+    it('scores one answer once and keeps game edits in the recording history',async()=>{
+        const id=(await upload()).slice('/sessions/'.length)
+        const path='/game/'+id
+        await viewer.response(path,'GET',undefined,404)
+        const add=await owner.send<{points:number}>(path,{answer:'create',startMs:100,endMs:1500})
+        expect(add.points).toBe(20)
+        const read=async()=> (await owner.get<{session:{annotations:{id:string;version:number}[]}}>('/game/session/'+id)).session.annotations[0]
+        const row=await read()
+        const input={annotationId:row.id,expectedVersion:row.version,question:'text',text:'Inspect the working directory'}
+        expect((await owner.send<{points:number}>(path,input)).points).toBe(15)
+        await owner.send(path,input,409)
+        expect((await owner.send<{points:number}>(path,{...input,expectedVersion:(await read()).version})).points).toBe(0)
+        expect((await owner.get<Session>('/sessions/'+id)).notes[0].text).toBe(input.text)
+        expect((await owner.get<{score:{points:number}}>('/game')).score.points).toBe(35)
+        expect((await viewer.get<{score:{points:number}}>('/game')).score.points).toBe(0)
+    })
+
     it('should separate administration, editing and inherited group access',async()=>{
         expect(operator.user.admin).toBe(true)
         expect(member.user.admin).toBe(false)
