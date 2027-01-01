@@ -23,6 +23,9 @@
         <Graphs v-if="left==='Graphs'" :session="s" @seek="selectStep"/>
         <ReviewQueue v-else-if="left==='Queue'" :session="s" @select="selectNote" @action="revise"/>
         <template v-else>
+            <details v-if="job?.preview.length" open><summary>AI, running · {{job.preview.length}}</summary>
+                <button v-for="n in job.preview" :key="n.id" class="line" @click="showPreview(n)"><time>{{clock(n.start)}}</time>{{n.text}}</button>
+            </details>
             <input v-model="query" placeholder="Find in recording" aria-label="Find in recording">
             <template v-if="left==='Steps'">
                 <button v-for="row in filtered" :key="row.id" class="line" :class="{current:step?.id===row.id,bad:failed(row)}" @click="selectStep(row)">
@@ -50,7 +53,14 @@
                 <Button v-if="editable" class="link" label="+ Note" @click="create('step')"/>
                 <div class="actions"><Button aria-label="Undo" :disabled="!undo.length" @click="revert(false)"><IconArrowBackUp/></Button><Button aria-label="Redo" :disabled="!redo.length" @click="revert(true)"><IconArrowForwardUp/></Button></div>
             </div>
-            <NoteEditor v-if="note" :key="note.id+':'+editKey" ref="editor" :note="note" :session="s" :at="at" :a="a" :b="b" :read-only="!editable" @action="revise" @closed="note=undefined" @reload="reload(true)" @saved="saved" @remove="remove"/>
+            <section v-if="preview" class="sheet stack">
+                <small>AI, running · {{preview.tool||preview.model}}</small>
+                <p>{{preview.text}}</p>
+                <details v-if="thinking"><summary>Model reasoning</summary><p class="wrap">{{thinking}}</p></details>
+                <RouterLink :to="'/jobs/'+job?.id">Inference inspector</RouterLink>
+                <button @click="previewIndex=-1">Close</button>
+            </section>
+            <NoteEditor v-else-if="note" :key="note.id+':'+editKey" ref="editor" :note="note" :session="s" :at="at" :a="a" :b="b" :read-only="!editable" @action="revise" @closed="note=undefined" @reload="reload(true)" @saved="saved" @remove="remove"/>
             <template v-else>
                 <h3>{{step?.command||'Select a moment'}}</h3>
                 <small>From {{clock(a,true)}} to {{clock(b,true)}}</small>
@@ -78,7 +88,7 @@
         </template>
     </aside>
  </div>
- <Timeline :session="s" :at="at" :a="a" :b="b" :selected="note?.id||''" :playing="playing" v-model:speed="speed" v-model:zoom="zoom" v-model:skip="skip" v-model:loop="loop" @toggle="toggle" @seek="seek" @layer="layer" @select="selectNote" @edit="move" @mark="mark" @range="range" @create="create('step')"/>
+ <Timeline :preview="job?.preview" @preview="showPreview" :session="s" :at="at" :a="a" :b="b" :selected="note?.id||''" :playing="playing" v-model:speed="speed" v-model:zoom="zoom" v-model:skip="skip" v-model:loop="loop" @toggle="toggle" @seek="seek" @layer="layer" @select="selectNote" @edit="move" @mark="mark" @range="range" @create="create('step')"/>
  <footer class="between"><div class="row"><small>{{s.steps.length}} steps · {{s.notes.length}} annotations</small><span class="muted small">{{s.access}}</span></div>
    <div class="actions"><button class="quiet" @click="vertical=!vertical">{{vertical?'Columns':'Stack panes'}}</button><button class="quiet" @click="help=true">Shortcuts</button></div>
  </footer>
@@ -125,7 +135,15 @@ const matches=(v:string)=>v.toLowerCase().includes(query.value.toLowerCase())
 const filtered=computed(()=>s.value?.steps.filter(row=>matches(row.command+' '+row.output))??[])
 const depth=ref(-1),depths=computed(()=>Array.from(new Set(s.value?.notes.map(n=>n.depth))).sort((a,b)=>a-b))
 const outline=computed(()=>s.value?.notes.filter(n=>(depth.value<0||n.depth<=depth.value)&&matches(n.text)).sort((x,y)=>x.start-y.start)??[])
-function selectStep(row:Step){select(row);right.value='Review';mobile.value='Replay'}
+const previewIndex=ref(-1)
+const preview=computed(()=>job.value?.preview[previewIndex.value])
+const thinking=computed(()=>job.value?.traces.find(t=>t.stage==='annotate'&&t.index===previewIndex.value)?.reasoning)
+function showPreview(item:Note){
+ previewIndex.value=job.value?.preview.indexOf(item)??-1
+ if(playing.value)toggle()
+ seek(item.start);right.value='Review';mobile.value='Review'
+}
+function selectStep(row:Step){previewIndex.value=-1;select(row);right.value='Review';mobile.value='Replay'}
 function lastItem(item:Note){
  const frames=s.value!.recording.frames
  let low=0,high=frames.length
@@ -140,8 +158,9 @@ function visit(item:Note,end:boolean){
  selectNote(item)
  if(end)seek(lastItem(item))
 }
-function selectNote(item:Note){select(item);right.value='Review';mobile.value='Review'}
+function selectNote(item:Note){previewIndex.value=-1;select(item);right.value='Review';mobile.value='Review'}
 function create(kind:string){
+ previewIndex.value=-1
  if(!editable.value||!s.value)return
  right.value='Review';mobile.value='Review';editKey.value++
  const evidence=s.value.steps.filter(t=>t.start===a.value||t.end>a.value&&t.start<b.value).slice(0,2000).map(t=>t.id)

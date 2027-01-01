@@ -27,7 +27,7 @@
  <div class="tracks">
     <div class="labels">
         <button class="link" v-if="session.access!=='viewer'" @click="emit('layer')">+ Timeline</button><div v-else>Time</div>
-        <div>Terminal</div><div v-if="showWindows">Window</div>
+        <div>Terminal</div><div v-if="preview?.length">AI, running</div><div v-if="showWindows">Window</div>
         <div v-for="row in layers" :key="row.id" :style="{height:row.height+'px'}">
             <button type="button" class="quiet fill" :style="{color:row.color}" :aria-pressed="pinned.has(row.id)" @dblclick.prevent="rename(row.id)" @keydown.f2.prevent="rename(row.id)" @click="pin(row.id)" :title="row.name+(session.access==='viewer'?' · pin track':' · pin track, double-click or press F2 to rename')">{{pinned.has(row.id)?'• ':''}}{{row.name}}</button>
             <button class="quiet" :aria-label="(muted.has(row.id)?'Show ':'Hide ')+row.name" :aria-pressed="muted.has(row.id)" @click="mute(row.id)"><IconEyeOff v-if="muted.has(row.id)"/><IconEye v-else/></button>
@@ -40,6 +40,9 @@
             </div>
             <div class="strip">
                 <span v-for="step in session.steps" :key="step.id" :title="step.command" class="block command" :style="bar(step.start,step.end)">{{step.command}}</span>
+            </div>
+            <div v-if="preview?.length" class="strip">
+                <button v-for="n in preview" :key="n.id" class="block" :style="bar(n.start,n.end)" :title="n.text" @pointerdown.stop @click="emit('preview',n)">{{n.text}}</button>
             </div>
             <div v-if="showWindows" class="strip">
                 <button v-for="w in sizes" :key="w.startMs" class="block" :style="bar(w.startMs/1000,w.endMs/1000)" :title="sizeText(w)" @pointerdown.stop @click="emit('seek',w.startMs/1000)">{{sizeText(w)}}</button>
@@ -66,9 +69,9 @@ import {clock,parse_clock,type Note,type Session} from '../../../shared-types/re
 import {sizeAt,sizeText,windowSizes} from '../../../shared-types/window-size'
 import {findPauses,pausedTime,shortenPauses} from '../../../shared-types/pauses'
 import {notify} from '../services/status'
-const props=defineProps<{session:Session;at:number;a:number;b:number;selected:string;playing:boolean}>()
+const props=defineProps<{session:Session;preview?:Note[];at:number;a:number;b:number;selected:string;playing:boolean}>()
 const speed=defineModel<number>('speed',{required:true}),skip=defineModel<boolean>('skip',{required:true}),loop=defineModel<boolean>('loop',{required:true}),zoom=defineModel<number>('zoom',{required:true})
-const emit=defineEmits<{seek:[t:number];mark:[end:'a'|'b'];range:[a:number,b:number];toggle:[];select:[n:Note];edit:[n:Note];create:[];layer:[id?:string]}>()
+const emit=defineEmits<{preview:[n:Note];seek:[t:number];mark:[end:'a'|'b'];range:[a:number,b:number];toggle:[];select:[n:Note];edit:[n:Note];create:[];layer:[id?:string]}>()
 const follow=ref(true),scroll=ref<HTMLDivElement>(),surface=ref<HTMLDivElement>(),muted=ref(new Set<string>())
 const snap=ref(false),pinned=ref(new Set<string>())
 /** Sort once per source revision. Snap remains optional and Alt temporarily disables it. */
