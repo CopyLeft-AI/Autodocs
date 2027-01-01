@@ -6,7 +6,8 @@ import type { Annotation } from '@/app/lib/annotations/types';
 import { formatTime } from '@/app/lib/editor/timeline';
 import { buildTree, countErrors, countLeaves, pathTo, type TreeNode } from '@/app/lib/editor/tree';
 import { ContextMenu } from './ContextMenu';
-import { ErrorCount, MarkBadge, MARK_STYLES } from './MarkBadge';
+import { ErrorCount, MarkBadge } from './MarkBadge';
+import { OutcomeBadge, stepBox } from './OutcomeBadge';
 import { ProvenanceBadge } from './ProvenanceBadge';
 
 const idsWithChildren = (nodes: TreeNode[]): string[] =>
@@ -76,11 +77,12 @@ export function AnnotationTree({ annotations, selectedId, follow = false, onSele
           ) : <span aria-hidden="true" className="w-5 shrink-0" />}
           <button ref={isSelected ? selected : undefined} type="button" data-annotation={annotation.id} onClick={() => onSelect(annotation)} aria-current={isSelected}
             onContextMenu={(event) => { event.preventDefault(); setMenu({ annotation, x: event.clientX, y: event.clientY }); }}
-            className={`block min-w-0 flex-1 space-y-0.5 rounded-lg border px-2 py-1 text-left ${isSelected ? 'border-primary bg-primary/15' : annotation.mark ? `${MARK_STYLES[annotation.mark].box} hover:bg-accent` : 'border-border hover:bg-accent'} ${annotation.id === menu?.annotation.id ? 'ring-1 ring-primary' : ''}`}>
+            className={`block min-w-0 flex-1 space-y-0.5 rounded-lg border px-2 py-1 text-left ${isSelected ? 'border-primary bg-primary/15' : `${stepBox(annotation) ?? 'border-border'} hover:bg-accent`} ${annotation.id === menu?.annotation.id ? 'ring-1 ring-primary' : ''}`}>
             <span className={`block text-sm break-words ${children.length > 0 ? 'font-semibold' : ''}`}>{annotation.text || <em className="text-muted-foreground">No text yet</em>}</span>
             <span className="flex flex-wrap items-center gap-x-2 font-mono text-[11px] text-muted-foreground">
               {formatTime(annotation.startMs, true)} to {formatTime(annotation.endMs, true)}
               {annotation.program && children.length === 0 && <span className="font-semibold text-foreground">{annotation.program}</span>}
+              {annotation.outcome && <OutcomeBadge outcome={annotation.outcome} />}
               {annotation.mark && <MarkBadge mark={annotation.mark} />}
               {children.length > 0 && !isOpen && <span>{countLeaves(node)} inside</span>}
               {children.length > 0 && <ErrorCount count={countErrors(node)} />}

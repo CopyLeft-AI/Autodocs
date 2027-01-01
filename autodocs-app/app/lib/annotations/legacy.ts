@@ -6,7 +6,7 @@ import type { CastEvent, Recording } from '../cast/parse';
 import type { SessionEvent } from '../session-content';
 import type { ResultBranch } from './analysis';
 import type { PortableAnnotation } from './librecode';
-import type { Mark } from './types';
+import type { Mark, Outcome } from './types';
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
@@ -52,24 +52,28 @@ export function timeAnalysisEvents(events: SessionEvent[], durationMs: number): 
     text: event.label,
     depth: event.depth,
     mark: null,
+    outcome: null,
     program: null,
     claimedAuthor: null,
   }));
 }
 
-/** Put the marks and programs of a result on its events. */
-export const markEvents = (events: PortableAnnotation[], eventIndexes: (number | null)[], marks: Map<number, Mark>, programs: Map<number, string>): PortableAnnotation[] =>
+/** What a result says about single events, by their ML index. */
+export interface EventDetails { marks: Map<number, Mark>; programs: Map<number, string>; outcomes: Map<number, Outcome>; }
+
+/** Put the marks, programs and outcomes of a result on its events. */
+export const markEvents = (events: PortableAnnotation[], eventIndexes: (number | null)[], { marks, programs, outcomes }: EventDetails): PortableAnnotation[] =>
   events.map((event, position) => {
     const index = eventIndexes[position] ?? -1;
-    return { ...event, mark: marks.get(index) ?? null, program: programs.get(index) ?? null };
+    return { ...event, mark: marks.get(index) ?? null, outcome: outcomes.get(index) ?? null, program: programs.get(index) ?? null };
   });
 
 /** Branches last from the start of their first event to the end of their last. An event can be missing when it got no text. */
 export function timeBranches(branches: ResultBranch[], events: PortableAnnotation[], eventIndexes: (number | null)[]): (PortableAnnotation & { eventIndex: number })[] {
-  return branches.flatMap(({ first, last, label, eventIndex }) => {
+  return branches.flatMap(({ first, last, label, outcome, eventIndex }) => {
     const inside = events.filter((_, position) => eventIndexes[position] !== null && eventIndexes[position]! >= first && eventIndexes[position]! <= last);
     if (inside.length < 2) return [];
-    return [{ startMs: inside[0].startMs, endMs: inside.at(-1)!.endMs, text: label, depth: null, mark: null, program: null, claimedAuthor: null, eventIndex }];
+    return [{ startMs: inside[0].startMs, endMs: inside.at(-1)!.endMs, text: label, depth: null, mark: null, outcome, program: null, claimedAuthor: null, eventIndex }];
   });
 }
 

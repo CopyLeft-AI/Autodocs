@@ -8,6 +8,7 @@ import { findPauses, formatPause, formatTime, pausedTime } from '@/app/lib/edito
 import { buildTree, countErrors, countLeaves } from '@/app/lib/editor/tree';
 import type { CastEvent } from '@/app/lib/cast/parse';
 import { ErrorCount, MARK_STYLES, MarkBadge } from './MarkBadge';
+import { OUTCOME_STYLES, OutcomeBadge, stepBox } from './OutcomeBadge';
 
 const KINDS = {
   person: { label: 'Person', className: 'border-sky-400/60 bg-sky-500/15' },
@@ -16,6 +17,9 @@ const KINDS = {
   branch: { label: 'Branch', className: 'border-violet-400/70 bg-violet-500/20' },
   error: { label: MARK_STYLES.error.label, className: MARK_STYLES.error.box },
   repair: { label: MARK_STYLES.repair.label, className: MARK_STYLES.repair.box },
+  success: { label: OUTCOME_STYLES.success.label, className: OUTCOME_STYLES.success.box },
+  failure: { label: OUTCOME_STYLES.failure.label, className: OUTCOME_STYLES.failure.box },
+  unclear: { label: OUTCOME_STYLES.unclear.label, className: OUTCOME_STYLES.unclear.box },
 };
 
 const NODE = { width: 184, height: 76, gapX: 36, gapY: 34 };
@@ -92,9 +96,9 @@ export function EventGraph({ annotations, events, selectedId, onSelect }: GraphP
               const { x, y } = at(index);
               const isSelected = annotation.id === selectedId;
               return (
-                <li key={annotation.id} className={`absolute flex flex-col overflow-hidden rounded-lg border ${annotation.mark ? MARK_STYLES[annotation.mark].box : kind.className} ${isSelected ? 'ring-2 ring-primary' : ''}`} style={{ left: x, top: y, width: NODE.width, height: NODE.height }}>
+                <li key={annotation.id} className={`absolute flex flex-col overflow-hidden rounded-lg border ${stepBox(annotation) ?? kind.className} ${isSelected ? 'ring-2 ring-primary' : ''}`} style={{ left: x, top: y, width: NODE.width, height: NODE.height }}>
                   <button type="button" onClick={() => onSelect(annotation)} aria-current={isSelected} title={annotation.text} className="min-h-0 flex-1 px-2 pt-1 text-left hover:bg-accent/60">
-                    <span className="block truncate text-[11px] text-muted-foreground">{annotation.mark ? <MarkBadge mark={annotation.mark} /> : kind.label}{annotation.program && children.length === 0 && <> <span className="font-semibold text-foreground">{annotation.program}</span></>}, {formatTime(annotation.startMs, true)}</span>
+                    <span className="block truncate text-[11px] text-muted-foreground">{annotation.outcome && <><OutcomeBadge outcome={annotation.outcome} /> </>}{annotation.mark ? <MarkBadge mark={annotation.mark} /> : kind.label}{annotation.program && children.length === 0 && <> <span className="font-semibold text-foreground">{annotation.program}</span></>}, {formatTime(annotation.startMs, true)}</span>
                     <span className={`text-xs leading-snug ${children.length > 0 ? 'line-clamp-1' : 'line-clamp-3'}`}>{annotation.text || 'No text yet'}</span>
                   </button>
                   {children.length > 0 && (
@@ -108,7 +112,7 @@ export function EventGraph({ annotations, events, selectedId, onSelect }: GraphP
           </ol>
         </div>
       </div>
-      <Legend kinds={[...(keyTimes.length > 0 ? ['person', 'program'] as const : ['unknown'] as const), 'branch', ...(annotations.some(({ mark }) => mark) ? ['error', 'repair'] as const : [])]} />
+      <Legend kinds={[...(keyTimes.length > 0 ? ['person', 'program'] as const : ['unknown'] as const), 'branch', ...(annotations.some(({ mark }) => mark) ? ['error', 'repair'] as const : []), ...(annotations.some(({ outcome }) => outcome === 'failure') ? ['failure'] as const : [])]} />
     </div>
   );
 }
@@ -172,10 +176,10 @@ export function GoalMap({ annotations, events, selectedId, onSelect }: GraphProp
             const name = annotation.text || 'No text yet';
             const toggleLabel = isOpen ? `Close "${name}"` : `Show ${inside} smaller ${inside === 1 ? 'goal' : 'goals'} in "${name}"`;
             return (
-              <li key={annotation.id} className={`absolute flex overflow-hidden rounded-lg border ${KINDS.branch.className} ${isSelected ? 'ring-2 ring-primary' : ''}`} style={{ left: left(column), top: top(row), width: BOX.width, height: BOX.height }}>
+              <li key={annotation.id} className={`absolute flex overflow-hidden rounded-lg border ${annotation.outcome ? OUTCOME_STYLES[annotation.outcome].box : KINDS.branch.className} ${isSelected ? 'ring-2 ring-primary' : ''}`} style={{ left: left(column), top: top(row), width: BOX.width, height: BOX.height }}>
                 <button type="button" onClick={() => onSelect(annotation)} aria-current={isSelected} title={annotation.text} className="flex min-w-0 flex-1 flex-col justify-center px-2.5 text-left hover:bg-accent/60">
                   <span className="line-clamp-2 text-sm font-medium leading-tight">{name}</span>
-                  <span className="block text-[11px] text-muted-foreground">{steps(count)}, {timeText(annotation)} <ErrorCount count={errors} /></span>
+                  <span className="block truncate text-[11px] text-muted-foreground">{annotation.outcome && <><OutcomeBadge outcome={annotation.outcome} /> </>}{steps(count)}, {timeText(annotation)} <ErrorCount count={errors} /></span>
                 </button>
                 {inside > 0 && (
                   <button type="button" onClick={() => setChosen(new Map(chosen).set(annotation.id, !isOpen))} aria-expanded={isOpen} aria-label={toggleLabel} title={toggleLabel} className="flex w-9 shrink-0 items-center justify-center border-l border-inherit text-xs hover:bg-accent/60">
@@ -187,6 +191,7 @@ export function GoalMap({ annotations, events, selectedId, onSelect }: GraphProp
           })}
         </ol>
       </div>
+      <Legend kinds={[...new Set(boxes.map(({ annotation }) => annotation.outcome ?? 'branch' as const))]} />
       {loose > 0 && <p className="text-xs text-muted-foreground">{steps(loose)} outside every goal, for example waiting for the next command.</p>}
     </div>
   );

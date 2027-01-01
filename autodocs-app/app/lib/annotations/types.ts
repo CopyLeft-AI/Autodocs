@@ -7,6 +7,11 @@ export type Mark = 'error' | 'repair';
 
 export const isMark = (value: unknown): value is Mark => value === 'error' || value === 'repair';
 
+/** Whether it worked; 'unclear' when the recording does not show it. */
+export type Outcome = 'success' | 'failure' | 'unclear';
+
+export const isOutcome = (value: unknown): value is Outcome => value === 'success' || value === 'failure' || value === 'unclear';
+
 const LONGEST_PROGRAM = 40;
 
 export const isProgram = (value: unknown): value is string =>
@@ -21,6 +26,7 @@ export interface Annotation {
   /** Hierarchy marker from the annotation model: -1 opens a sub-task, 0 continues, n closes n levels. An AI annotation without one is a branch: it stands for all annotations inside its time. */
   depth: number | null;
   mark: Mark | null;
+  outcome: Outcome | null;
   /** The program that speaks here or that the person talks to; "unknown" when Model 0 could not tell. */
   program: string | null;
   origin: AnnotationOrigin;
@@ -74,6 +80,7 @@ export interface AnnotationInput {
   text: string;
   depth: number | null;
   mark: Mark | null;
+  outcome: Outcome | null;
   program: string | null;
 }
 

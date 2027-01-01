@@ -1,6 +1,6 @@
 /** What the analysis service returns, and the choices offered before running it. */
 import type { SessionEvent } from '../session-content';
-import { isMark, isProgram, type Mark } from './types';
+import { isMark, isOutcome, isProgram, type Mark, type Outcome } from './types';
 
 export interface ModelUse { backend: string; model: string; }
 
@@ -33,34 +33,40 @@ export interface AnalysisChoices {
 }
 
 /** An annotation for several events; `first` and `last` are their ML indexes. */
-export interface ResultBranch { first: number; last: number; label: string; eventIndex: number; }
+export interface ResultBranch { first: number; last: number; label: string; outcome: Outcome | null; eventIndex: number; }
 
 /** The branches in a result. Their lines are not events and are skipped by the readers below. */
 export function readResultBranches(lines: string[]): ResultBranch[] {
   return lines.flatMap((line) => {
-    const { idx, summary, branch } = JSON.parse(line) as { idx?: unknown; summary?: unknown; branch?: unknown };
+    const { idx, summary, branch, outcome } = JSON.parse(line) as { idx?: unknown; summary?: unknown; branch?: unknown; outcome?: unknown };
     if (branch === undefined) return [];
     const numbers = Array.isArray(branch) ? [...branch, idx] : [];
     if (numbers.length !== 3 || !numbers.every((value) => Number.isSafeInteger(value) && value >= 0) || numbers[0] >= numbers[1] || typeof summary !== 'string') {
       throw new Error('Invalid branch annotation returned by ML service.');
     }
-    return [{ first: numbers[0], last: numbers[1], label: summary, eventIndex: numbers[2] }];
+    return [{ first: numbers[0], last: numbers[1], label: summary, outcome: isOutcome(outcome) ? outcome : null, eventIndex: numbers[2] }];
   });
 }
 
-/** Which events are errors or repairs, by their ML index. This line is no event either. */
-export function readResultMarks(lines: string[]): Map<number, Mark> {
+/** A line that says something about single events, as pairs of an ML index and a value. Such a line is no event either. */
+function readPairs<Value>(lines: string[], name: 'marks' | 'outcomes', isValue: (value: unknown) => value is Value): Map<number, Value> {
   return new Map(lines.flatMap((line) => {
-    const { marks } = JSON.parse(line) as { marks?: unknown };
-    if (marks === undefined) return [];
-    if (!Array.isArray(marks)) throw new Error('Invalid marks returned by ML service.');
-    return marks.map((entry: unknown): [number, Mark] => {
-      const [index, mark] = Array.isArray(entry) ? entry as unknown[] : [];
-      if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0 || !isMark(mark)) throw new Error('Invalid marks returned by ML service.');
-      return [index, mark];
+    const pairs = (JSON.parse(line) as Record<string, unknown>)[name];
+    if (pairs === undefined) return [];
+    if (!Array.isArray(pairs)) throw new Error(`Invalid ${name} returned by ML service.`);
+    return pairs.map((entry: unknown): [number, Value] => {
+      const [index, value] = Array.isArray(entry) ? entry as unknown[] : [];
+      if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0 || !isValue(value)) throw new Error(`Invalid ${name} returned by ML service.`);
+      return [index, value];
     });
   }));
 }
+
+/** Which events are errors or repairs. */
+export const readResultMarks = (lines: string[]): Map<number, Mark> => readPairs(lines, 'marks', isMark);
+
+/** Which events worked. */
+export const readResultOutcomes = (lines: string[]): Map<number, Outcome> => readPairs(lines, 'outcomes', isOutcome);
 
 /** The program that Model 0 named for an event, by its ML index. */
 export function readResultPrograms(lines: string[]): Map<number, string> {
@@ -90,8 +96,9 @@ export function readResultEventsWithIndexes(lines: string[]): {
       xml?: unknown;
       branch?: unknown;
       marks?: unknown;
+      outcomes?: unknown;
     };
-    if (item.branch !== undefined || item.marks !== undefined) continue;
+    if (item.branch !== undefined || item.marks !== undefined || item.outcomes !== undefined) continue;
 
     const depth = Number(item.depth);
     if (!Number.isInteger(depth) || typeof item.summary !== 'string') {

@@ -5,7 +5,8 @@ import type { Annotation } from '@/app/lib/annotations/types';
 import { stepsPerTool } from '@/app/lib/editor/graph';
 import { formatTime } from '@/app/lib/editor/timeline';
 import { buildTree } from '@/app/lib/editor/tree';
-import { ErrorCount, MARK_STYLES, MarkBadge } from './MarkBadge';
+import { ErrorCount, MarkBadge } from './MarkBadge';
+import { OutcomeBadge, stepBox } from './OutcomeBadge';
 
 /** How many steps the session has with each program. A row opens the list of these steps. */
 export function StepsPerTool({ annotations, selectedId, onSelect }: { annotations: Annotation[]; selectedId: string | null; onSelect: (annotation: Annotation) => void }) {
@@ -38,9 +39,10 @@ export function StepsPerTool({ annotations, selectedId, onSelect }: { annotation
                   {steps.map((annotation) => (
                     <li key={annotation.id}>
                       <button type="button" onClick={() => onSelect(annotation)} aria-current={annotation.id === selectedId}
-                        className={`flex w-full items-baseline gap-2 rounded border px-2 py-1 text-left text-sm hover:bg-accent ${annotation.id === selectedId ? 'border-primary bg-primary/15' : annotation.mark ? MARK_STYLES[annotation.mark].box : 'border-border'}`}>
+                        className={`flex w-full items-baseline gap-2 rounded border px-2 py-1 text-left text-sm hover:bg-accent ${annotation.id === selectedId ? 'border-primary bg-primary/15' : stepBox(annotation) ?? 'border-border'}`}>
                         <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{formatTime(annotation.startMs, true)}</span>
                         <span className="min-w-0 flex-1 truncate">{annotation.text || 'No text yet'}</span>
+                        {annotation.outcome && <span className="shrink-0 text-[11px]"><OutcomeBadge outcome={annotation.outcome} /></span>}
                         {annotation.mark && <span className="shrink-0 text-[11px]"><MarkBadge mark={annotation.mark} /></span>}
                       </button>
                     </li>

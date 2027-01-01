@@ -1,5 +1,5 @@
 /** Annotations a model is still making, in the shape the editor shows. */
-import { readResultBranches, readResultEventsWithIndexes, readResultMarks, readResultPrograms } from '../annotations/analysis';
+import { readResultBranches, readResultEventsWithIndexes, readResultMarks, readResultOutcomes, readResultPrograms } from '../annotations/analysis';
 import { eventsFromXml, markEvents, timeAnalysisEvents, timeBranches } from '../annotations/legacy';
 import type { Annotation, AnnotationLayer } from '../annotations/types';
 import type { SessionEvent } from '../session-content';
@@ -65,7 +65,11 @@ export function liveTimelines(jobs: LiveJob[], durationMs: number): LiveTimeline
     // The next event is not known yet, so the last one ends with its own content.
     const lastWrite = events.at(-1)!.content ? eventsFromXml(events.at(-1)!.content!).at(-1)?.timeMs : undefined;
     const eventIndexes = lines.map(({ index }) => index);
-    const timed = markEvents(timeAnalysisEvents(events, lastWrite ?? durationMs), eventIndexes, new Map(readEach(linesOf(job), readResultMarks)), new Map(readEach(linesOf(job), readResultPrograms)));
+    const timed = markEvents(timeAnalysisEvents(events, lastWrite ?? durationMs), eventIndexes, {
+      marks: new Map(readEach(linesOf(job), readResultMarks)),
+      programs: new Map(readEach(linesOf(job), readResultPrograms)),
+      outcomes: new Map(readEach(linesOf(job), readResultOutcomes)),
+    });
     const branches = timeBranches(readEach(linesOf(job), readResultBranches), timed, eventIndexes)
       .sort((a, b) => compareInTree({ ...a, origin: 'ai' }, { ...b, origin: 'ai' }));
     const annotations = [...timed, ...branches].map((event, index): Annotation => ({
@@ -76,6 +80,7 @@ export function liveTimelines(jobs: LiveJob[], durationMs: number): LiveTimeline
       text: event.text,
       depth: event.depth,
       mark: event.mark,
+      outcome: event.outcome,
       program: event.program,
       origin: 'ai',
       authorName: null,

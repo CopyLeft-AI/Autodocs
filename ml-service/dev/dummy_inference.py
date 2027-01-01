@@ -40,6 +40,7 @@ GROUP_TASK = "### YOUR TASK: GROUP THE STEPS"
 GOALS_TASK = "### YOUR TASK: FIND THE GOALS"
 COMMAND_TASK = "### YOUR TASK: NAME THE WHOLE COMMAND"
 MARKS_TASK = "### YOUR TASK: FIND THE ERRORS"
+OUTCOMES_TASK = "### YOUR TASK: SAY WHAT WORKED"
 stats = {"requests": 0, "inFlight": 0, "maxInFlight": 0, "model0": 0, "model1": 0, "models": {}, "lastAuthorization": None}
 
 
@@ -108,23 +109,32 @@ def marks_answer(prompt: str) -> str:
     return "\n".join(lines) or "none"
 
 
+def outcomes_answer(prompt: str) -> str:
+    """Whatever mentions an error failed."""
+    steps = dict(re.findall(r"^(\d+)\. (.*)", prompt.rpartition("### STEPS, number ")[2], re.M))
+    judged = re.findall(r"\d+", prompt.rpartition("### STEPS TO JUDGE")[2])
+    return "\n".join(f"{number}: dummy reason, {'failure' if re.search('error|not found', steps.get(number, ''), re.I) else 'success'}" for number in judged)
+
+
 def list_answer(prompt: str) -> str:
+    if OUTCOMES_TASK in prompt:
+        return outcomes_answer(prompt)
     return marks_answer(prompt) if MARKS_TASK in prompt else group_answer(prompt)
 
 
 def asks_for_list(prompt: str) -> bool:
-    return any(task in prompt for task in (GROUP_TASK, GOALS_TASK, COMMAND_TASK, MARKS_TASK))
+    return any(task in prompt for task in (GROUP_TASK, GOALS_TASK, COMMAND_TASK, MARKS_TASK, OUTCOMES_TASK))
 
 
 def group_answer(prompt: str) -> str:
     """Branches: a goal for every three steps, and smaller groups only where the list is long."""
     numbers = [int(n) for n in re.findall(r"^(\d+)\. ", prompt.rpartition("### STEPS, number ")[2], re.M)]
     if COMMAND_TASK in prompt:
-        return f"Dummy command: {numbers[0]} to {numbers[-1]}\nDummy part: {numbers[1]} to {numbers[2]}"
+        return f"Dummy command: {numbers[0]} to {numbers[-1]}, success\nDummy part: {numbers[1]} to {numbers[2]}, unclear"
     if GOALS_TASK not in prompt and len(numbers) <= 3:
         return "none"
     parts = [numbers[i:i + 3] for i in range(0, len(numbers), 3)]
-    return "\n".join(f"Dummy goal {part[0]}: {part[0]} to {part[-1]}" for part in parts)
+    return "\n".join(f"Dummy goal {part[0]}: {part[0]} to {part[-1]}, success" for part in parts)
 
 
 def streamed(text: str) -> StreamingResponse:

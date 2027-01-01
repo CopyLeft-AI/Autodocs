@@ -141,7 +141,7 @@ export async function exportRecording(userId: string, sessionId: string, withAnn
   const layers: ExportLayer[] = detail.layers.map((layer) => ({
     title: layer.title,
     annotations: detail.annotations.filter((annotation) => annotation.layerId === layer.id).map((annotation) => ({
-      id: annotation.id, startMs: annotation.startMs, endMs: annotation.endMs, text: annotation.text, depth: annotation.depth, mark: annotation.mark, program: annotation.program,
+      id: annotation.id, startMs: annotation.startMs, endMs: annotation.endMs, text: annotation.text, depth: annotation.depth, mark: annotation.mark, outcome: annotation.outcome, program: annotation.program,
       provenance: { origin: annotation.origin, author: annotation.authorName, model: annotation.aiModel, editedBy: annotation.editedByName },
     })),
   }));

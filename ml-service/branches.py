@@ -17,12 +17,15 @@ where a lot happened: in a goal with many commands, and in a command that is a
 long conversation, for example an editor or a program that asks questions.
 
 A recording without a prompt has no commands. Then its steps are grouped.
+
+With the name of a group Model 1 also says whether the person reached it. It sees
+the outcomes of the steps (outcomes.py), so a name does not promise what failed.
 """
 
 import json
 import re
 from dataclasses import dataclass, replace
-from typing import AsyncIterator, Awaitable, Callable, List, Optional, Sequence, Set, Tuple
+from typing import AsyncIterator, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 import httpx
 
@@ -55,7 +58,13 @@ LONGEST_PART = 60
 # A request that is too long is halved down to this many steps.
 SMALLEST_PART = 4
 
-_GROUP = re.compile(r"^[-*\s]*(?:\d+[.)]\s+)?(?P<text>\S.*?)\s*:?\s+(?P<first>\d+)\s*(?:to|-)\s*(?P<last>\d+)[\s.]*$", re.MULTILINE)
+# Whether a step or a goal worked; "unclear" when the recording does not show it.
+OUTCOMES = ("success", "failure", "unclear")
+
+_GROUP = re.compile(
+    r"^[-*\s]*(?:\d+[.)]\s+)?(?P<text>\S.*?)\s*:?\s+(?P<first>\d+)\s*(?:to|-)\s*(?P<last>\d+)"
+    rf"(?:[\s,;:.-]*(?P<outcome>{'|'.join(OUTCOMES)}))?[\s.]*$", re.MULTILINE | re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -69,6 +78,7 @@ class Step:
     # What lies inside, when it is a command or a group.
     members: Tuple["Step", ...] = ()
     is_command: bool = False
+    outcome: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +88,7 @@ class Branch:
     summary: str
     # Which request named it, for the Inference Inspector.
     idx: int
+    outcome: Optional[str] = None
 
 
 def _act(event_xml: str) -> str:
@@ -122,9 +133,25 @@ def corrected_inputs(events: Sequence[Event]) -> List[Tuple[int, int]]:
     return [(first, last) for first, last in starts if first < last]
 
 
+def whole_inputs(events: Sequence[Event]) -> List[Step]:
+    """The steps for all events that have a label, but an input with corrections is one step."""
+    steps = leaf_steps(events)
+    for first, last in corrected_inputs(events):
+        inside = [step for step in steps if first <= step.first <= last]
+        if inside:
+            at = steps.index(inside[0])
+            steps[at:at + len(inside)] = [Step(first, last, _whole_line(first, last, events), inside[-1].summary)]
+    return steps
+
+
+def _result(step: Step) -> str:
+    return f"{'' if step.summary.endswith(('.', '!', '?')) else '.'} Result: {step.outcome}." if step.outcome else ""
+
+
 def step_list(steps: Sequence[Step]) -> str:
     lines = [
-        " ".join(f"{FIRST_LINE + i}. {step.act} - {step.summary}".split("\n")) for i, step in enumerate(steps)
+        " ".join(f"{FIRST_LINE + i}. {step.act} - {step.summary}{_result(step)}".split("\n"))
+        for i, step in enumerate(steps)
     ]
     return "\n".join((f"### STEPS, number {FIRST_LINE} to number {FIRST_LINE + len(steps) - 1}", *lines))
 
@@ -140,7 +167,7 @@ def command_steps(units: Sequence[Step], spans: Sequence[Tuple[int, int]]) -> Li
         if len(rest) > 4:
             rest = [*rest[:2], f"[{len(rest) - 4} more]", *rest[-2:]]
         summary = f"{begin.summary}. Then: {'; '.join(rest)}" if rest else begin.summary
-        result.append(Step(first, last, begin.act, summary, members, True))
+        result.append(Step(first, last, begin.act, summary, members, True, begin.outcome))
     return result
 
 
@@ -170,7 +197,7 @@ def join_repeats(units: Sequence[Step]) -> List[Step]:
         summary = f"{end - position} times in a row: {members[0].summary}"
         if len(members) > end - position:
             summary += f". The program each time: {rounds[position][1].summary if len(rounds[position]) > 1 else members[-1].summary}"
-        result.append(Step(members[0].first, members[-1].last, key, summary, members))
+        result.append(Step(members[0].first, members[-1].last, key, summary, members, outcome=members[-1].outcome))
         position = end
     return result
 
@@ -187,28 +214,29 @@ def build_group_prompt(steps: Sequence[Step], within: Optional[str] = None, task
     return "\n\n".join((*parts, "Answer:"))
 
 
-def read_groups(answer: str, count: int, *, longest: Optional[int] = None, shortest: int = 2) -> List[Tuple[int, int, str]]:
-    """The groups an answer names, as positions in the list, in order.
+def read_groups(answer: str, count: int, *, longest: Optional[int] = None, shortest: int = 2) -> List[Tuple[int, int, str, Optional[str]]]:
+    """The groups an answer names, as positions in the list, in order: first, last, name, outcome.
 
     What cannot be a group is left out: unknown numbers, or an overlap with a group
     named before. Groups with fewer than `shortest` or more than `longest` steps
     are left out too.
     """
-    found: List[Tuple[int, int, str]] = []
+    found: List[Tuple[int, int, str, Optional[str]]] = []
     for match in _GROUP.finditer(answer):
         first, last = int(match["first"]) - FIRST_LINE, int(match["last"]) - FIRST_LINE
         text = match["text"].strip()
         if not (0 <= first and last < count and shortest <= last - first + 1 <= (longest or count)):
             continue
-        if any(first <= b and a <= last for a, b, _ in found):
+        if any(first <= b and a <= last for a, b, _, _ in found):
             continue
-        found.append((first, last, text))
+        outcome = match["outcome"]
+        found.append((first, last, text, outcome.lower() if outcome else None))
     return sorted(found)
 
 
-def read_name(answer: str, count: int) -> Optional[str]:
-    """How the answer calls all steps together."""
-    return next((text for first, last, text in read_groups(answer, count, shortest=count)), None)
+def read_name(answer: str, count: int) -> Optional[Tuple[str, Optional[str]]]:
+    """How the answer calls all steps together, and its outcome."""
+    return next(((text, outcome) for _, _, text, outcome in read_groups(answer, count, shortest=count)), None)
 
 
 def _that_fit(steps: Sequence[Step], first: int, room: int, within: Optional[str] = None) -> int:
@@ -226,7 +254,8 @@ def _that_fit(steps: Sequence[Step], first: int, room: int, within: Optional[str
 
 def branch_line(branch: Branch) -> str:
     """One line of a job's result: `branch` holds the idx of its first and last event."""
-    return json.dumps({"idx": branch.idx, "branch": [branch.first, branch.last], "summary": branch.summary})
+    line = {"idx": branch.idx, "branch": [branch.first, branch.last], "summary": branch.summary}
+    return json.dumps({**line, "outcome": branch.outcome} if branch.outcome else line)
 
 
 def _same_words(one: str, other: str) -> bool:
@@ -256,12 +285,12 @@ class _Grouping:
 
     async def ask(
         self, steps: Sequence[Step], within: Optional[str], purpose: str, *, task: str = "", shortest: int = 2,
-    ) -> Tuple[Optional[str], List[Tuple[int, int, str, int]]]:
-        """The groups in one list: positions, name and request. With the task "command" also a name for all steps."""
+    ) -> Tuple[Optional[Tuple[str, Optional[str]]], List[Tuple[int, int, str, Optional[str], int]]]:
+        """The groups in one list: positions, name, outcome and request. With the task "command" also a name for all steps."""
         room = context_tokens() - self.step.max_tokens - TEMPLATE_TOKENS
         longest = None if within is None else len(steps) - 1  # The group that holds all these steps exists already.
-        result: List[Tuple[int, int, str, int]] = []
-        name: Optional[str] = None
+        result: List[Tuple[int, int, str, Optional[str], int]] = []
+        name: Optional[Tuple[str, Optional[str]]] = None
         first, limit = 0, len(steps)
         while first < len(steps):
             end = min(limit, _that_fit(steps, first, room, within))
@@ -278,7 +307,7 @@ class _Grouping:
             names = subject.set(f"branches, {len(steps)} steps, {first + 1}-{end}")
             target = inference_target.set(InferenceTarget(event_index=index))
             # At most one line per step.
-            request = replace(self.step, max_tokens=min(self.step.max_tokens, 60 + 25 * len(part)))
+            request = replace(self.step, max_tokens=min(self.step.max_tokens, 60 + 28 * len(part)))
             try:
                 answer = await run_inference(request, lambda: complete(
                     self.client, build_group_prompt(part, within, task), request, defer_long_retries=self.defer_long_retries,
@@ -309,12 +338,12 @@ class _Grouping:
             next_first = end
             if end < len(steps) and len(groups) > 1 and groups[-1][1] == len(part) - 1:
                 next_first = first + groups.pop()[0]
-            for begin, stop, text in groups:
+            for begin, stop, text, outcome in groups:
                 begin, stop = first + begin, first + stop
                 # A group with the name of a group around or inside it says nothing new.
-                known = [within or "", name or "", *(member.summary for member in steps[begin:stop + 1] if member.act == "group")]
+                known = [within or "", name[0] if name else "", *(member.summary for member in steps[begin:stop + 1] if member.act == "group")]
                 if not any(_same_words(text, other) for other in known):
-                    result.append((begin, stop, text, index))
+                    result.append((begin, stop, text, outcome, index))
             first, limit = next_first, len(steps)
         return name, result
 
@@ -331,15 +360,15 @@ async def find_groups(steps: Sequence[Step], asking: _Grouping) -> AsyncIterator
         shortest = 1 if level == 1 and kind == "commands" else 2
         _, groups = await asking.ask(found, None, f"Grouping {len(found)} {kind}, level {level}", shortest=shortest)
         merged, position = [], 0
-        for begin, stop, text, index in groups:
+        for begin, stop, text, outcome, index in groups:
             members = tuple(found[begin:stop + 1])
             merged.extend(found[position:begin])
             position = stop + 1
             if members[0].first == members[-1].last:
                 merged.extend(members)  # Only one leaf: there is nothing to group.
                 continue
-            branch = Branch(members[0].first, members[-1].last, text, index)
-            merged.append(Step(branch.first, branch.last, "group", text, members))
+            branch = Branch(members[0].first, members[-1].last, text, index, outcome)
+            merged.append(Step(branch.first, branch.last, "group", text, members, outcome=outcome))
             goals.append((branch, members))
             yield branch
         found = merged + found[position:]
@@ -361,20 +390,21 @@ async def find_groups(steps: Sequence[Step], asking: _Grouping) -> AsyncIterator
                 name, groups = await asking.ask(units, title, f"Looking into the command {command.act[:60]}", task="command", shortest=1)
                 if span not in done:
                     done.add(span)
-                    yield Branch(*span, name or command.members[0].summary, asking.next_index - 1)
-                for begin, stop, text, index in groups:
+                    title, outcome = name or (command.members[0].summary, None)
+                    yield Branch(*span, title, asking.next_index - 1, outcome or command.outcome)
+                for begin, stop, text, outcome, index in groups:
                     if not (is_goal and _same_words(text, outer)):
-                        yield Branch(units[begin].first, units[stop].last, text, index)
+                        yield Branch(units[begin].first, units[stop].last, text, index, outcome)
             elif not outer and span not in done:
                 done.add(span)
-                yield Branch(*span, command.members[0].summary, asking.next_index)
+                yield Branch(*span, command.members[0].summary, asking.next_index, command.outcome)
                 asking.next_index += 1
         limit = MANY if any(step.is_command for step in members) else FEW
         if not outer or len(members) <= limit or depth > MAX_LEVELS:
             continue
         _, groups = await asking.ask(members, outer, f'Looking for smaller groups inside "{outer}"')
-        for begin, stop, text, index in groups:
-            branch = Branch(members[begin].first, members[stop].last, text, index)
+        for begin, stop, text, outcome, index in groups:
+            branch = Branch(members[begin].first, members[stop].last, text, index, outcome)
             # The commands in it were looked at above.
             smaller = tuple(replace(step, is_command=False) for step in members[begin:stop + 1])
             inside.append((text, smaller, depth + 1))
@@ -387,16 +417,19 @@ async def find_branches(
     step: StepConfig,
     *,
     first_index: Optional[int] = None,
+    outcomes: Optional[Mapping[int, str]] = None,
     before_request: Optional[Callable[[], Awaitable[None]]] = None,
     on_request: Optional[Callable[[str], Awaitable[None]]] = None,
     defer_long_retries: bool = False,
 ) -> AsyncIterator[Branch]:
     """Yield all branches for events that have their labels.
 
-    The requests are numbered from `first_index`, or after the events.
+    The requests are numbered from `first_index`, or after the events. `outcomes`
+    holds what is known about single events, by their position.
     """
     first_index = len(events) if first_index is None else first_index
-    steps = leaf_steps(events)
+    known: Dict[int, str] = dict(outcomes or {})
+    steps = [replace(one, outcome=known.get(one.last)) for one in leaf_steps(events)]
     inputs = corrected_inputs(events)
     for number, (first, last) in enumerate(inputs):
         if before_request:
@@ -408,12 +441,12 @@ async def find_branches(
         label = await annotate_one([*events[:first], whole], first, client, step, defer_long_retries=defer_long_retries)
         if label is None:
             continue
-        branch = Branch(first, last, str(label["summary"]), whole.idx)
+        branch = Branch(first, last, str(label["summary"]), whole.idx, known.get(last))
         yield branch
         at = next((i for i, one in enumerate(steps) if first <= one.first <= last), None)
         if at is not None:
             steps = [one for one in steps if not first <= one.first <= last]
-            steps.insert(at, Step(first, last, _whole_line(first, last, events), branch.summary))
+            steps.insert(at, Step(first, last, _whole_line(first, last, events), branch.summary, outcome=branch.outcome))
     asking = _Grouping(client, step, first_index + len(inputs), before_request, on_request, defer_long_retries)
     async for branch in find_groups(command_steps(steps, commands(events)) or steps, asking):
         yield branch

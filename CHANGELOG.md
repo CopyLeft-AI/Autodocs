@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Each event says whether it worked: Success, Failed, or Unclear when the recording does not show it (prompt style "conversation"). Model 1 judges finished inputs and what programs show; goals and groups get an outcome with their name, and Model 1 sees the outcomes of the steps before it names them. The tree, the graphs and the timeline show it, and a person can change it. A row in which a program only waits, and parts of an input that was typed with corrections, have none.
 - A text game for the terminal, written in Haskell (`annotation-game`): it shows one event, asks one question, and the answer improves the annotation at once: cut, join or make events, correct texts, errors and program names. The profile shows the points, only to the person who earned them.
 - With `llama-server --slot-save-path`, the fixed text at the beginning of each prompt (style "conversation") is kept in a file and loaded when its task begins, instead of being read again.
 - The timeline can draw long pauses short ("Short pauses"), and does so by itself when somebody was away for most of the recording. The Goal map names pauses separately from the time of the work.
@@ -36,7 +37,7 @@ All notable changes to this project are documented here, following
 - Optional group synchronisation from an LDAP directory (administrator Settings, "LDAP"), at sign-in and on demand.
 - Scripts to serve both analysis models with llama.cpp (`ml-service/deploy/llamacpp`).
 - The inference settings can list other models users may pick for an analysis.
-- Apply `autodocs-app/db/init/010_annotations.sql`, `011_ldap.sql`, `013_annotation_marks.sql` and `014_annotation_program.sql` to existing databases.
+- Apply `autodocs-app/db/init/010_annotations.sql`, `011_ldap.sql`, `013_annotation_marks.sql`, `014_annotation_program.sql`, `015_annotation_times.sql`, `016_annotation_game.sql` and `017_annotation_outcome.sql` to existing databases.
 - Sliding windows over earlier answers: boundary detection (Model 0) sees its previous new/old verdicts, and annotation (Model 1) sees the id, depth and summary of earlier events. Both windows are sized from the context buffer (`AUTODOCS_CONTEXT_TOKENS`); Model 0's is `AUTODOCS_BOUNDARY_HISTORY` (auto: on for Cloud Temple, off for the fine-tuned local model) and makes boundary requests sequential while on.
 - Single sign-on: administrators enable and configure Google, Microsoft, GitHub, GitLab, Okta, Auth0, Keycloak, Amazon Cognito, LinkedIn, Discord and custom OpenID Connect providers (client ID, write-only encrypted client secret, provider fields, account policy) in a new administrator-only Settings "Single sign-on" tab. Enabled providers get buttons on the login and signup pages. See `autodocs-app/README.md`, "Single sign-on". Apply `autodocs-app/db/init/009_sso.sql` to existing databases; new optional variables `APP_BASE_URL`, `SSO_SECRET_KEY`, `SSO_ALLOW_INSECURE_HTTP`.
 - `npm test` (Bun) with unit tests for the single sign-on code, and the `jose` dependency.

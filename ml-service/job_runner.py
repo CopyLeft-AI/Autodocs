@@ -16,6 +16,7 @@ import branches
 import marks
 import model0
 import model1
+import outcomes
 import parser0
 from concurrency import RequestLimiter, effective_concurrency
 from config import StepConfig, load_config
@@ -377,7 +378,7 @@ class JobRunner:
         await self.store.completed(job_id, result)
 
     async def _look_back(self, job_id: str, control: JobControl, events: list[model1.Event], predictions: list[str], step: StepConfig) -> str:
-        """Ask Model 1 about all events together: what went wrong, and which belong together.
+        """Ask Model 1 about all events together: what went wrong, what worked, and which belong together.
 
         The events took hours to describe; they are kept when one of this fails.
         """
@@ -420,16 +421,28 @@ class JobRunner:
                     count = list(found_marks.values()).count(marks.ERROR)
                     return f"Marked {count} error{'' if count == 1 else 's'}."
 
+                event_outcomes: dict[int, str] = {}
+
+                async def judge() -> str:
+                    nonlocal next_index
+                    first_index, next_index = next_index, next_index + 2 * len(events) + 2
+                    found_outcomes, requests = await outcomes.find_outcomes(events, client, step, first_index=first_index, **options)
+                    next_index = first_index + requests
+                    event_outcomes.update(found_outcomes)
+                    if found_outcomes:
+                        await add(outcomes.outcomes_line(first_index, found_outcomes))
+                    return f"{list(found_outcomes.values()).count('failure')} of {len(found_outcomes)} steps failed."
+
                 async def group() -> str:
                     nonlocal found
                     count = 0
-                    async for branch in branches.find_branches(events, client, step, first_index=next_index, **options):
+                    async for branch in branches.find_branches(events, client, step, first_index=next_index, outcomes=event_outcomes, **options):
                         count += 1
                         found = f"; found {count} branches so far"
                         await add(branches.branch_line(branch))
                     return f"Grouped the annotations into {count} branches."
 
-                return f"{await attempt('marks for errors', mark)} {await attempt('branches', group)}"
+                return f"{await attempt('marks for errors', mark)} {await attempt('outcomes', judge)} {await attempt('branches', group)}"
         finally:
             checkpoint.reset(checkpoint_token)
             observer.reset(observer_token)

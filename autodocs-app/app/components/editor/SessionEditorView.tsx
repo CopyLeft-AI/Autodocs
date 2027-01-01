@@ -197,7 +197,7 @@ function Workspace({ editor, session }: { editor: SessionEditor; session: NonNul
     const second = rangeB ?? timeMs;
     if (first === second) { setEmptyAt(timeMs); return; }
     pause();
-    const created = await actions.createAnnotation({ layerId: target, startMs: Math.min(first, second), endMs: Math.max(first, second), text: '', depth: 0, mark: null, program: null });
+    const created = await actions.createAnnotation({ layerId: target, startMs: Math.min(first, second), endMs: Math.max(first, second), text: '', depth: 0, mark: null, outcome: null, program: null });
     if (!created) return;
     setEmptyAt(null);
     setRangeA(null);

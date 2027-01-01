@@ -1,5 +1,5 @@
 // Ours
-import { isMark, isProgram, type AnnotationChanges, type AnnotationInput } from '@/app/lib/annotations/types';
+import { isMark, isOutcome, isProgram, type AnnotationChanges, type AnnotationInput } from '@/app/lib/annotations/types';
 import { RequestError } from './errors';
 
 const MAX_TEXT = 20_000;
@@ -14,6 +14,7 @@ const FIELDS: { [Key in keyof AnnotationInput]: (value: unknown) => boolean } = 
   text: (value) => typeof value === 'string' && value.length <= MAX_TEXT && !value.includes('\u0000'),
   depth: (value) => value === null || (typeof value === 'number' && Number.isInteger(value) && value >= -1 && value <= 100),
   mark: (value) => value === null || isMark(value),
+  outcome: (value) => value === null || isOutcome(value),
   program: (value) => value === null || isProgram(value),
 };
 
@@ -32,10 +33,10 @@ function pickFields(body: Record<string, unknown>): AnnotationChanges {
 }
 
 export function parseAnnotationInput(body: Record<string, unknown>): AnnotationInput {
-  const { layerId, startMs, endMs, text = '', depth = null, mark = null, program = null } = pickFields(body);
+  const { layerId, startMs, endMs, text = '', depth = null, mark = null, outcome = null, program = null } = pickFields(body);
   if (layerId === undefined || startMs === undefined || endMs === undefined) throw new RequestError(400, 'layerId, startMs and endMs are required.');
   if (endMs < startMs) throw new RequestError(400, 'The end cannot be before the start.');
-  return { layerId, startMs, endMs, text, depth, mark, program };
+  return { layerId, startMs, endMs, text, depth, mark, outcome, program };
 }
 
 export function parseAnnotationChanges(body: Record<string, unknown>): { changes: AnnotationChanges; expectedVersion: number } {

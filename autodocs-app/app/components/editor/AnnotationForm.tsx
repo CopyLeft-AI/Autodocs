@@ -2,7 +2,7 @@
 
 import { IconTrash } from '@tabler/icons-react';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { isMark, isProgram, type Annotation } from '@/app/lib/annotations/types';
+import { isMark, isOutcome, isProgram, type Annotation } from '@/app/lib/annotations/types';
 import type { SessionEditor } from '@/app/lib/editor/use-session-editor';
 import { formatTime, parseTime } from '@/app/lib/editor/timeline';
 import { ProvenanceBadge } from './ProvenanceBadge';
@@ -135,6 +135,15 @@ export function AnnotationForm({ annotation, sessionId, actions, readOnly, timeM
           {[...new Set([1, 2, 3, annotation.depth ?? 0])].filter((depth) => depth > 0).sort((a, b) => a - b).map((depth) => <option key={depth} value={depth}>Closes {depth} level{depth > 1 ? 's' : ''}</option>)}
         </select>
       </label>}
+      <label className="block space-y-1">
+        <span className="text-xs text-muted-foreground">Did it work?</span>
+        <select value={annotation.outcome ?? ''} disabled={readOnly} onChange={(event) => void actions.updateAnnotation(annotation, { outcome: isOutcome(event.target.value) ? event.target.value : null })} className="w-full rounded border border-border bg-background px-2 py-1 text-sm">
+          <option value="">Not said</option>
+          <option value="success">Success</option>
+          <option value="failure">Failed</option>
+          <option value="unclear">Unclear: the recording does not show it</option>
+        </select>
+      </label>
       {!isBranch(annotation) && <label className="block space-y-1">
         <span className="text-xs text-muted-foreground">Error or repair</span>
         <select value={annotation.mark ?? ''} disabled={readOnly} onChange={(event) => void actions.updateAnnotation(annotation, { mark: isMark(event.target.value) ? event.target.value : null })} className="w-full rounded border border-border bg-background px-2 py-1 text-sm">

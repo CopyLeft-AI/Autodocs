@@ -2,7 +2,7 @@
  * The `librecode_annotations` header key of annotated recordings, as written by
  * the LibreCode annotator. `beginning` and `end` are milliseconds.
  */
-import { isMark, isProgram, type Mark } from './types';
+import { isMark, isOutcome, isProgram, type Mark, type Outcome } from './types';
 
 export interface PortableAnnotation {
   startMs: number;
@@ -10,6 +10,7 @@ export interface PortableAnnotation {
   text: string;
   depth: number | null;
   mark: Mark | null;
+  outcome: Outcome | null;
   program: string | null;
   /** Who the file says wrote it; informational only, never trusted as identity. */
   claimedAuthor: string | null;
@@ -55,6 +56,7 @@ export function readLibrecodeAnnotations(header: Record<string, unknown>): Porta
         text: typeof entry.text === 'string' ? entry.text : '',
         depth: typeof entry.depth === 'number' && Number.isInteger(entry.depth) && entry.depth >= -1 && entry.depth <= 100 ? entry.depth : null,
         mark: isMark(entry.mark) ? entry.mark : null,
+        outcome: isOutcome(entry.outcome) ? entry.outcome : null,
         program: isProgram(entry.program) ? entry.program : null,
         claimedAuthor: typeof author === 'string' ? withoutNul(author).slice(0, 120) : null,
       }];
@@ -72,6 +74,7 @@ export interface ExportAnnotation {
   text: string;
   depth: number | null;
   mark: Mark | null;
+  outcome: Outcome | null;
   program: string | null;
   provenance: { origin: string; author: string | null; model: string | null; editedBy: string | null };
 }
@@ -97,6 +100,7 @@ export function writeLibrecodeAnnotations(cast: string, layers: ExportLayer[]): 
         text: annotation.text,
         depth: annotation.depth,
         ...(annotation.mark && { mark: annotation.mark }),
+        ...(annotation.outcome && { outcome: annotation.outcome }),
         ...(annotation.program && { program: annotation.program }),
         provenance: annotation.provenance,
       })),

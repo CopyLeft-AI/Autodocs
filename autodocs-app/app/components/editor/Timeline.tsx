@@ -8,6 +8,7 @@ import { provenanceLabel, provenanceOf, type Annotation, type AnnotationLayer } 
 import type { CastEvent } from '@/app/lib/cast/parse';
 import { isLiveId } from '@/app/lib/editor/live';
 import { clamp, constrainViewport, findPauses, fitViewport, follow, formatPause, formatTime, pixelToTime, rulerTicks, shortenPauses, stackLanes, timeToPixel, zoomAt, type Viewport } from '@/app/lib/editor/timeline';
+import { OUTCOME_STYLES, OutcomeIcon } from './OutcomeBadge';
 import { PROVENANCE_STYLES } from './provenance';
 
 export type TimelineMode = 'cursor' | 'select' | 'pan' | 'zoom';
@@ -289,7 +290,7 @@ export function Timeline(properties: TimelineProps) {
                   const hidden = Math.max(0, -left);
                   return (
                     <div key={annotation.id} role="button" tabIndex={0} aria-pressed={selected}
-                      title={`${annotation.text || 'No text yet'}\n${formatTime(shown.startMs, true)} to ${formatTime(shown.endMs, true)}\n${provenanceLabel(annotation)}`}
+                      title={`${annotation.text || 'No text yet'}\n${annotation.outcome ? `${OUTCOME_STYLES[annotation.outcome].label}\n` : ''}${formatTime(shown.startMs, true)} to ${formatTime(shown.endMs, true)}\n${provenanceLabel(annotation)}`}
                       onKeyDown={(event) => { if (event.key === 'Enter') properties.onSelect(annotation); }}
                       onPointerDown={(event) => {
                         if (mode !== 'cursor') return;
@@ -300,6 +301,7 @@ export function Timeline(properties: TimelineProps) {
                       style={{ left, width: blockWidth, top: lanes.get(annotation.id)! * LANE_HEIGHT + 4, height: LANE_HEIGHT - 4 }}>
                       <span className="flex min-w-0 items-center gap-1 px-1.5" style={{ marginLeft: hidden }}>
                         <style.icon size={12} className={`shrink-0 ${style.text}`} />
+                        {annotation.outcome && <OutcomeIcon outcome={annotation.outcome} />}
                         <span className="truncate">{annotation.text}</span>
                       </span>
                       {!readOnly && !isLiveId(annotation.id) && mode === 'cursor' && (['start', 'end'] as const).map((edge) => (
