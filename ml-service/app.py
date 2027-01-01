@@ -24,6 +24,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 import config as service_config
+import branches
 import model0
 import model1
 import parser0
@@ -217,6 +218,14 @@ async def process_recording(body: RecordingRequest):
                 for event, clean in zip(events, model1.events_of(etree.fromstring(readable.encode())), strict=True):
                     event.prompt_xml = clean.xml
             preds = await model1.annotate_events(events, client, step=annotate_step)
+            found = []
+            if annotate_step.prompt_style == "conversation":
+                leaves = [branches.leaf_step(idx, events[idx].prompt_xml or events[idx].xml, str(v["summary"])) for idx, v in sorted(preds.items())]
+                try:
+                    async for branch in branches.find_branches(leaves, client, annotate_step, first_index=len(events)):
+                        found.append(branches.branch_line(branch))
+                except (httpx.HTTPError, RuntimeError):
+                    logger.exception("branches are incomplete; all events are kept")
         finally:
             Path(event_xml_path).unlink(missing_ok=True)
 
@@ -225,6 +234,6 @@ async def process_recording(body: RecordingRequest):
     content = [
         json.dumps({"idx": idx, "depth": v["depth"], "summary": v["summary"], "xml": events[idx].xml})
         for idx, v in sorted(preds.items())
-    ]
+    ] + found
 
     return RecordingResponse(title=title, content=content, models=models_used(boundary_step, annotate_step))

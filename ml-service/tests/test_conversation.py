@@ -142,6 +142,28 @@ def test_a_part_that_fails_is_halved(monkeypatch, problem):
     assert starts == expected
 
 
+def test_skipped_lines_at_the_beginning_are_asked_again(monkeypatch):
+    chunks = chunks_of(recording(*SESSION * 3)[0])
+    _, expected = recording(*SESSION * 3)
+    skip = [True]
+
+    def answer(prompt):
+        text = dummy_inference.split_answer(prompt)
+        if skip.pop() if skip else False:
+            return "\n".join(text.splitlines()[-2:])  # The model saw only the end.
+        return text
+
+    starts, prompts = split(chunks, answer, monkeypatch)
+    assert starts == expected
+    assert len(prompts) == 3 and len(prompts[1]) < len(prompts[0])
+
+
+def test_a_model_that_keeps_skipping_lines_does_not_stop_the_job(monkeypatch):
+    chunks = chunks_of(recording(*SESSION * 3)[0])
+    starts, _ = split(chunks, lambda prompt: dummy_inference.split_answer(prompt).splitlines()[-1], monkeypatch)
+    assert starts[0] == 0 and len(starts) > 1
+
+
 def test_a_useless_answer_is_an_error_not_a_guess(monkeypatch):
     cast, _ = recording(*SESSION)
     with pytest.raises(RuntimeError, match="named no segment in lines 1 to"):
@@ -449,6 +471,8 @@ def test_a_job_splits_labels_and_keeps_the_original_events(tmp_path, monkeypatch
         body = json.loads(request.content)
         prompt = body["messages"][0]["content"]
         seen.append(prompt)
+        if dummy_inference.GROUP_TASK in prompt:
+            return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": "none"}}]})
         if not body["stream"]:
             assert body["max_tokens"] == conversation.ANSWER_TOKENS
             return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": dummy_inference.split_answer(prompt)}}]})

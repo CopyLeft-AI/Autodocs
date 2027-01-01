@@ -167,6 +167,7 @@ event begins. The rules are plain language in `prompts/`:
   can reuse it.
 - `conversation_model0.txt`: list the segments, with one example.
 - `conversation_model1.txt`: label one segment.
+- `conversation_branches.txt`: group segments that belong together.
 
 Model 1 also gets the text of an input in one piece, with backspaces applied as
 every terminal does. With other special keys (arrows, Tab, Ctrl) it reads the
@@ -181,6 +182,26 @@ the same reason: models sometimes stop too early. A part whose request or answer
 is too long is halved. An answer without any segment fails the job; it is never
 replaced by a guess. When Model 1 gives no usable label, the event is labelled
 "No label: the model gave no usable answer." and the job goes on.
+
+When an answer begins much later than its part, the model skipped lines, and
+only these are asked again.
+
+### Branches
+
+Model 0 may cut an input into small pieces ("hit a few keys", "delete them",
+"enter a new command"). These are the leaves. When all leaves have a label,
+Model 1 gets their list and names groups of neighbours that do one thing
+together (`branches.py`). Each group becomes one entry of a shorter list, and
+the question is asked again until nothing more belongs together. So a branch can
+hold branches, for example a command, the command with its answer, and a whole
+task. There are no fixed kinds of branches; only the model decides.
+
+In a result a branch is a line `{"idx", "branch": [first, last], "summary"}`
+after the events, with the `idx` of its first and last event. If this step
+fails, the events are kept and the job is still completed.
+
+Neither finding segments nor grouping them uses thinking: it made the answers
+worse. "Allow thinking" is for the labels only.
 
 Long lines, such as a pasted script, are shown to both models with their
 beginning and end only.
