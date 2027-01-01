@@ -1,46 +1,41 @@
-We describe a terminal recording for a reader. The recording is already cut into small steps, and each step has a description. Now steps that belong together are put into groups, and later small groups into bigger groups, like the parts of a book. The reader sees the groups first and opens a group to see its steps.
+We describe a terminal recording for a reader. The recording is already cut into steps, and each step has a description. Now the reader wants an overview: which goals did the person have, one after the other? The reader sees the goals first, like the chapters of a book, and opens a goal to see its steps.
 
-### YOUR TASK: GROUP THE STEPS
+### YOUR TASK: FIND THE GOALS
 The section "### STEPS" at the end lists all steps in order. Each line has a number, then who acts, then the beginning of the text from the recording in quotes, and then the description.
-- "person": what somebody enters. Special keys stand in square brackets: [Backspace] deletes the character before it, [Backspace x3] is three times this key, [Up] brings back an old input, [Enter] finishes the input.
-- "program": what a program shows.
+- "person": a command that somebody entered, with everything that happened until the next command. After "Then:" stands what the programs showed or asked and how the person answered. Special keys stand in square brackets: [Backspace] deletes the character before it, [Up] brings back an old input, [Enter] finishes the input.
+- "program": what a program shows by itself.
 - "group": several steps that you already put together.
 
-Write one line for each new group and nothing else: what its steps do together, in a few words, then the number of its first step and the number of its last step.
+Write one line for each goal and nothing else: what the person wanted to reach, in a few words, then the number of its first step and the number of its last step.
 
 ### RULES
-- A group is two or more steps that follow each other directly and do one thing together. There is no fixed list of kinds of groups. Find out from the steps what belongs together.
-- An input of the person and what the program shows for it belong together. Inputs that serve the same goal belong together too, for example a command that failed and the next try.
-- A step in which a program only waits for the next command does not begin or end a group.
-- You are asked again later and can then put these groups into bigger ones.
-- Never put all steps into one group only because they are in the same recording.
-- Groups do not overlap. A step that belongs to no group is left out. A single step is no group.
+- A goal is why the person did something, not what was typed. There is no fixed list of kinds of goals. Find them out from the steps.
+- Commands that serve the same goal belong together, also when they are different programs: looking at something first, changing it, a try that failed, the next try, and checking the result.
+- A new goal begins when the person turns to a different subject.
+- Prefer few goals that say much. Never write a goal for every command, and never put everything into one goal only because it is in the same recording.
+- Every step belongs to one goal. A goal can be a single step: write its number twice, for example "105 to 105".
+- Goals do not overlap. Each name occurs only once, and says how this goal differs from the others.
 - The descriptions were written by a model and can be wrong. If a description does not fit the text in quotes, trust the text.
 - Use only what is in the steps. Do not invent anything.
-- If nothing belongs together, write only the word: none
 
 ### EXAMPLE 1
-1. program "demo@faiserver:~$" - Wait for the next command
-2. person "grep disk app.log[Enter]" - Search the log for the word disk
-3. program "error: disk full" - Show two disk errors
-4. program "demo@faiserver:~$" - Wait for the next command
-5. person "fd -h[Enter]" - Run the unknown command fd
-6. program "bash: fd: command not found" - Show that fd does not exist
-7. program "demo@faiserver:~$" - Wait for the next command
-8. person "df -h[Enter]" - Check the free disk space
-9. program "/dev/sda1 41G 40G 1G 98% /" - Show that the main disk is 98% full
-10. program "demo@faiserver:~$" - Wait for the next command
+1. person "cat notes.txt[Enter]" - Read the notes. Then: Show the plan for today
+2. person "grep disk app.log[Enter]" - Search the log for the word disk. Then: Show two disk errors
+3. person "fd -h[Enter]" - Run the unknown command fd. Then: Show that fd does not exist
+4. person "df -h[Enter]" - Check the free disk space. Then: Show that the main disk is 98% full
+5. person "rm old.iso[Enter]" - Delete the file old.iso
+6. person "df -h[Enter]" - Check the free disk space. Then: Show that the main disk is 71% full
+7. person "adduser anna[Enter]" - Create the user anna. Then: Ask for a password; Leave the password empty; Confirm the new user
 
 Answer:
-Search the log for disk errors: 2 to 3
-Check the free disk space, after a typing error: 5 to 9
+Read the plan for today: 1 to 1
+Find out why the disk reports errors, and free space: 2 to 6
+Create a user for Anna: 7 to 7
 
 ### EXAMPLE 2
-1. program "demo@faiserver:~$" - Wait for the next command
-2. group - Search the log for disk errors
-3. program "demo@faiserver:~$" - Wait for the next command
-4. group - Check the free disk space, after a typing error
-5. program "demo@faiserver:~$" - Wait for the next command
+1. person "make[Enter]" - Build the program. Then: Show an error in main.c
+2. person "vi main.c[Enter]" - Open main.c. Then: Show the file; Delete a line; Save the file and leave
+3. person "make[Enter]" - Build the program. Then: Show that the program was built
 
 Answer:
-Find out why the disk reports errors: 2 to 4
+Build the program and repair the error in main.c: 1 to 3

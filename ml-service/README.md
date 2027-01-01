@@ -194,7 +194,8 @@ The rules are plain language in `prompts/`:
   can reuse it.
 - `conversation_model0.txt`: list the segments, with one example.
 - `conversation_model1.txt`: label one segment.
-- `conversation_branches.txt`: find the tasks, groups of segments that serve one goal.
+- `conversation_branches.txt`: find the goals, each with the commands that serve it.
+- `conversation_command.txt`: name a long command, and find smaller groups inside.
 - `conversation_marks.txt`: find the errors of the person and their repair.
 - `conversation_inside.txt`: find smaller groups inside a group.
 
@@ -237,11 +238,17 @@ was typed with corrections, from its first key to Enter, always is a branch:
 where it begins and ends is a fact of the recording. Model 1 describes what the
 finished line does.
 
-Then Model 1 gets the list of steps, in which such an input is one step, and
-names groups of neighbours that do one thing together: whole tasks first, and
-then smaller groups inside each group. Here only the model decides, and there
-are no fixed kinds. So a branch can hold branches, for example an input with its
-corrections, the command with its answer, and a whole task.
+From one prompt to the next goes a command: the input, what the programs showed,
+and their questions with the answers (`commands.py`). That is a fact too. The
+prompt itself belongs to no command, because nothing happens while the shell
+waits: so a branch never begins or ends with it, even if it waits for an hour.
+A prompt is a row in which the program from the beginning waits, or a row that
+looks like the first one of these.
+
+Then Model 1 gets the list of commands and names the goals they serve. Here only
+the model decides, and there are no fixed kinds. It looks for smaller groups only
+in a goal with more than eight commands and in a command with more than five steps.
+A recording without a prompt has no commands: then the steps are grouped.
 
 In a result a branch is a line `{"idx", "branch": [first, last], "summary"}`
 after the events, with the `idx` of its first and last event. If one of these

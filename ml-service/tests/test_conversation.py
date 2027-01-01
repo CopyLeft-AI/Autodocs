@@ -301,8 +301,11 @@ def test_everything_done_without_a_change_is_one_line():
     # No echo, or an answer to a single key.
     ([("s", ""), ("e", ""), ("\n", "\n")], [(True, "se[Enter]")]),
     ([("y", "Overwritten."), ("q", "\n")], [(True, "y"), (False, "Overwritten."), (True, "q")]),
-    ([("[Ctrl+C]", "^C\n--- statistics ---")], [(True, "[Ctrl+C]"), (False, "^C\n--- statistics ---")]),
+    ([("[Ctrl+C]", "^C\n--- statistics ---")], [(True, "[Ctrl+C]"), (False, "--- statistics ---")]),
     ([("make\n", "make\n")], [(True, "make[Enter]")]),
+    ([("[Ctrl+C]", "^C\n")], [(True, "[Ctrl+C]")]),
+    # Nobody reads these keys. The sign for the last one stands before an output.
+    ([("[Up]", "^[[A"), ("[Down]", "^[[B"), ("[Up]", "^[[A64 bytes\n")], [(True, "[Up][Down][Up]{^[[A}"), (False, "64 bytes")]),
 ])
 def test_only_echoes_are_left_out(pairs, expected):
     texts = [f"<{name}>{html.escape(value)}</{name}>" for key, echo in pairs for name, value in (("user_input", key), ("system_output", echo))]
@@ -578,3 +581,33 @@ def test_a_job_splits_labels_and_keeps_the_original_events(tmp_path, monkeypatch
     assert sum(prompt.count("SPLIT THE RECORDING") for prompt in seen) == 1
     assert "[01;34msrc" in events[2]["xml"], "Stored events keep what the terminal received"
     assert not any("[01;34msrc" in prompt for prompt in seen)
+
+
+def test_the_prompt_after_an_editor_is_a_line_of_its_own():
+    lines = reading.read_lines([
+        "<system_output>box:~# </system_output>", "<user_input>vi\n</user_input>", "<system_output>text\n~\n</system_output>",
+        "<user_input>[Ctrl+X]</user_input>", "<system_output>box:~# </system_output>",
+        "<user_input>[Up]</user_input>", "<system_output>vi</system_output>"])
+    assert [(line.person, line.text) for line in lines] == [
+        (False, "box:~# "), (True, "vi[Enter]"), (False, "text\n~"), (True, "[Ctrl+X]"), (False, "box:~# "), (True, "[Up]{vi}")]
+
+
+def test_the_row_at_the_beginning_always_comes_from_the_program_at_the_beginning(monkeypatch):
+    cast, _ = recording(*SESSION)
+    chunks = model0.extract_chunks(parser0.cast_to_xml(parser0.separate_last_rows(cast), strip_controls=True))
+    lines = reading.read_lines([chunk.text for chunk in chunks])
+    home = [line.start for line in lines if line.text.strip() == lines[0].text.strip()]
+
+    async def fake(client, prompt, step, **_):
+        # The model takes the name of the computer for a program.
+        return re.sub("^dummysh:", "faiserver:", dummy_inference.split_answer(prompt), flags=re.M)
+
+    monkeypatch.setattr(conversation, "complete", fake)
+
+    step = StepConfig(step="boundaries", backend="llamacpp", model="m", base_url="http://llama.test", max_tokens=32)
+
+    async def named(program):
+        return [chunk.program async for i, chunk, new in conversation.stream_split_decisions(chunks, None, step, program=program) if new and i in home[1:]]
+
+    assert set(asyncio.run(named("bash"))) == {"bash"} and len(home) > 2
+    assert set(asyncio.run(named(None))) == {"faiserver"}
