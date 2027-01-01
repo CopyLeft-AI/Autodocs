@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- The prompt after Ctrl+C is a prompt, and ends the command
 - Goals are made of whole commands, and no branch holds a prompt that waits
 - Show the program of each step, and count the steps per tool
 - Name the command that speaks, and ask again about deletions

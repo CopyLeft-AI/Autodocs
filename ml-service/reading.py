@@ -176,6 +176,10 @@ def read_lines(elements: Sequence[str]) -> List[Line]:
             if rest.strip() or raw[0] == "^C":
                 place = next(i for i, shown in enumerate(texts) if shown.strip())
                 texts[place] = texts[place].replace(raw[0], "", 1)
+                # Alone in its row, the sign belongs to the key, and the output begins after it.
+                if rest.strip():
+                    begin = next(i for i, shown in enumerate(texts) if shown.strip())
+                    texts, first = texts[begin:], first + begin
         shown = "".join(texts)
         if pressed is not None and _is_echo(pressed, shown):
             pass
