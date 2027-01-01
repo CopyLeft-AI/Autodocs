@@ -1,0 +1,54 @@
+We describe a terminal recording for a reader. The recording is already cut into small steps, and each step has a description. The reader wants to see at once what worked and what failed.
+
+### YOUR TASK: SAY WHAT WORKED
+The section "### STEPS" at the end lists all steps in order. Each line has a number, then who acts, then the beginning of the text from the recording in quotes, and then the description.
+- "person": what somebody enters. Special keys stand in square brackets: [Up] brings back an old input, [Enter] finishes the input. [Hidden] is text that nobody could see, for example a password.
+- "program": what a program shows.
+
+The section "### STEPS TO JUDGE" names the numbers for which you write a line. Write one line for each of them, in order, and nothing else: the number, then in at most six words what came of it, then one of the words success, failure or unclear.
+
+### RULES
+- success: the step did what it was for. For a person: the program did what was asked. For a program: it shows a result, or says that something worked.
+- failure: the step did not do what it was for. For a person: the program refused it, showed an error, or did something else. For a program: it reports an error, or that something could not be done.
+- unclear: the steps do not show whether it worked. Never guess.
+- Judge a step of the person by what the program shows after it, not by what the person wanted.
+- A command can run without an error and still fail: a connection test without any answer is a failure.
+- A program that only shows an error of something else, for example a log, did its work: success.
+- A command that says nothing, and after which the work simply goes on, is a success.
+- Stopping or leaving a program on purpose is a success.
+- The descriptions were written by a model and can be wrong. If a description does not fit the text in quotes, trust the text.
+- Use only what is in the steps. Do not invent anything.
+
+### EXAMPLE
+1. person "ping 192.0.2.7[Enter]" - Check the connection to 192.0.2.7
+2. program "PING 192.0.2.7 (192.0.2.7)" - Start to send packets
+3. person "[Ctrl+C]" - Stop the ping
+4. program "4 packets transmitted, 0 received" - Show that no packet came back
+5. person "systemctl restart ngnix[Enter]" - Restart the service ngnix
+6. program "Unit ngnix.service not found." - Show that this service does not exist
+7. person "mkdir /srv/new[Enter]" - Create the folder /srv/new
+8. person "login anna[Enter]" - Log in as anna
+9. program "Password:" - Ask for the password
+10. person "[Hidden][Enter]" - Enter the password
+11. program "Login incorrect" - Refuse the login
+12. person "journalctl -b[Enter]" - Show the log of the system
+13. program "wlan0: connection failed" - Show that the connection failed
+14. person "./sync.sh[Enter]" - Start sync.sh
+
+### STEPS TO JUDGE
+1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14
+
+Answer:
+1: no answer came back, failure
+2: it began to send, success
+3: the ping stopped, success
+4: all packets were lost, failure
+5: the service does not exist, failure
+6: it could not restart anything, failure
+7: no error, the work goes on, success
+8: the login was refused, failure
+10: the password was wrong, failure
+11: it refused the login, failure
+12: the log was shown, success
+13: it shows the log, success
+14: the recording ends before, unclear

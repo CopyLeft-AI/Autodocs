@@ -175,9 +175,9 @@ def test_only_possible_groups_are_read():
 Overlap: 105 to 106
 One step: 107 to 107
 Unknown: 108 to 140
-From the example: 2 to 4
-Last. 109 to 110."""
-    assert branches.read_groups(answer, 10) == [(0, 1, 'Type "ls"'), (2, 4, "Copy 3 to 4 files"), (8, 9, "Last.")]
+From the example: 2 to 4, success
+Last. 109 to 110 - Failure."""
+    assert branches.read_groups(answer, 10) == [(0, 1, 'Type "ls"', None), (2, 4, "Copy 3 to 4 files", None), (8, 9, "Last.", "failure")]
     assert branches.read_groups("none", 10) == []
 
 
@@ -217,7 +217,7 @@ def test_long_texts_are_cut_and_repeated_keys_counted():
 
 
 @pytest.mark.parametrize("name, expected", [
-    ("branches", [[(0, 0), (1, 5), (6, 6)], [(0, 2)]]),
+    ("branches", [[(0, 0), (1, 5), (6, 6), (7, 8)], [(0, 2)]]),
     ("command", [[(0, 5)], [(0, 3)]]),
     ("inside", [[(0, 1), (3, 4)], [(1, 2), (3, 4)], []]),
 ])
@@ -226,8 +226,10 @@ def test_the_examples_in_the_prompts_are_read_as_written(name, expected):
     groups = []
     for steps, answer in examples:
         count = len(re.findall(r"^\d+\. ", steps, re.M))
-        moved = re.sub(r"(\d+) to (\d+)$", lambda m: f"{int(m[1]) + 100} to {int(m[2]) + 100}", answer, flags=re.M)
-        groups.append([(a, b) for a, b, _ in branches.read_groups(moved, count, shortest=1)])
+        moved = re.sub(r"(\d+) to (\d+)(, \w+)$", lambda m: f"{int(m[1]) + 100} to {int(m[2]) + 100}{m[3]}", answer, flags=re.M)
+        found = branches.read_groups(moved, count, shortest=1)
+        assert all(outcome in branches.OUTCOMES for *_, outcome in found)
+        groups.append([(a, b) for a, b, *_ in found])
     assert groups == expected
 
 
@@ -397,7 +399,7 @@ def test_a_job_returns_its_branches_after_its_events(tmp_path, monkeypatch):
     status, events, found = run_job(tmp_path, monkeypatch, lambda prompt: httpx.Response(
         200, json={"choices": [{"finish_reason": "stop", "message": {"content": dummy_inference.list_answer(prompt)}}]}))
     assert found and all(line["idx"] >= len(events) and line["branch"][0] < line["branch"][1] < len(events) for line in found)
-    assert status["stages"][-1]["detail"] == f"Marked 1 error. Grouped the annotations into {len(found)} branches."
+    assert status["stages"][-1]["detail"] == f"Marked 1 error. 0 of 5 steps failed. Grouped the annotations into {len(found)} branches."
     marked, = [line for line in map(json.loads, status["result"]["content"]) if "marks" in line]
     assert marked == {"idx": len(events), "marks": [[4, "error"], [5, "repair"], [6, "repair"]]}
     assert len({line["idx"] for line in [*events, marked]}) == len(events) + 1 and marked["idx"] < min(line["idx"] for line in found)

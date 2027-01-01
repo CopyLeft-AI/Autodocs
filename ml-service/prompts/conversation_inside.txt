@@ -5,13 +5,15 @@ The section "### THE GROUP" names the big group. The section "### STEPS" lists e
 - "person": what somebody enters. Special keys stand in square brackets: [Backspace] deletes the character before it, [Backspace x3] is three times this key, [Up] brings back an old input, [Enter] finishes the input.
 - "program": what a program shows.
 - "group": several steps that you already put together.
+- "Result:" at the end of a line says whether the step worked: success, failure or unclear.
 
-Write one line for each smaller group and nothing else: what its steps do together, in a few words, then the number of its first step and the number of its last step.
+Write one line for each smaller group and nothing else: what its steps do together, in a few words, then the number of its first step and the number of its last step, then a comma, and then one of the words success, failure or unclear.
 
 ### RULES
 - A smaller group is two or more steps that follow each other directly and do one thing together. Find out from the steps what belongs together. For example: a question of a program and the answer of the person, or a command and what the program shows for it.
 - Never write the big group again, and never put all steps into one group.
 - Groups do not overlap. A step that belongs to no smaller group is left out. A single step is no group: never write a line like "105 to 105".
+- success means that what the steps were for was reached in the end, also when a try before it failed. failure means that it was not reached, or that the last try failed. unclear means that the steps do not show it. Do not guess.
 - Use only what is in the steps. Do not invent anything.
 - If there are no smaller groups, write only the word: none
 
@@ -26,8 +28,8 @@ Find out why the disk reports errors
 5. program "/dev/sda1 41G 40G 1G 98% /" - Show that the main disk is 98% full
 
 Answer:
-Search the log for disk errors: 1 to 2
-Check the free disk space: 4 to 5
+Search the log for disk errors: 1 to 2, success
+Check the free disk space: 4 to 5, success
 
 ### EXAMPLE 2
 ### THE GROUP
@@ -41,8 +43,8 @@ Create a new user
 6. program "User anna created." - Confirm the new user
 
 Answer:
-Leave the password empty: 2 to 3
-Enter the full name: 4 to 5
+Leave the password empty: 2 to 3, success
+Enter the full name: 4 to 5, success
 
 ### EXAMPLE 3
 ### THE GROUP

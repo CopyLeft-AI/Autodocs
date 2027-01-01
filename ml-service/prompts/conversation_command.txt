@@ -5,13 +5,15 @@ Each line of the steps has a number, then who acts, then the beginning of the te
 - "person": what somebody enters. Special keys stand in square brackets: [Backspace x3] is three times this key, [Enter] finishes the input.
 - "program": what a program shows or asks.
 - "N times in a row": the same input was entered several times, one after the other, and each time the program answered. Such a line holds many steps.
+- "Result:" at the end of a line says whether the step worked: success, failure or unclear.
 
-First write one line for all steps together: what the command did and how it ended, in a few words, then the number of the first and the last step of the list. Then write one line for each smaller group, if there are any: what its steps do together, then the number of its first and its last step.
+First write one line for all steps together: what the command did and how it ended, in a few words, then the number of the first and the last step of the list, then a comma, and then one of the words success, failure or unclear. Then write one line for each smaller group, if there are any: what its steps do together, then the number of its first and its last step, and also its result.
 
 ### RULES
 - A smaller group is two or more steps that follow each other directly and do one thing together, for example a question of the program and the answer of the person, or the keys that change one place in a file.
 - Write only groups that help the reader. If the steps are easy to read one by one, write only the first line.
-- Smaller groups do not overlap. A step that belongs to none is left out. A single step is no group, but a line with "N times in a row" can be one: write its number twice, for example "105 to 105".
+- Smaller groups do not overlap. A step that belongs to none is left out. A single step is no group, but a line with "N times in a row" can be one: write its number twice, for example "105 to 105, success".
+- success means that what the steps were for was reached in the end, also when a try before it failed. failure means that it was not reached, or that the last try failed. unclear means that the steps do not show it. Do not guess.
 - The name of the whole command says what it was good for, not which keys were pressed: never "Recall the previous command", but for example "Read the log file app.log page by page".
 - Each name says something different. Never repeat the name of the whole command.
 - The descriptions were written by a model and can be wrong. If a description does not fit the text in quotes, trust the text.
@@ -26,12 +28,12 @@ person "adduser anna[Enter]" - Create the user anna
 3. person "[Enter]" - Leave the password empty
 4. program "Full name:" - Ask for the full name
 5. person "Anna[Enter]" - Enter the name Anna
-6. program "User anna created." - Confirm the new user
+6. program "User anna created." - Confirm the new user. Result: success.
 
 Answer:
-Create the user anna without a password: 1 to 6
-Leave the password empty: 2 to 3
-Enter the full name: 4 to 5
+Create the user anna without a password: 1 to 6, success
+Leave the password empty: 2 to 3, success
+Enter the full name: 4 to 5, success
 
 ### EXAMPLE 2
 ### THE COMMAND
@@ -43,4 +45,4 @@ person "./backup.sh /data[Enter]" - Start a backup of /data
 4. program "Done." - Report the end of the backup
 
 Answer:
-Back up /data without errors: 1 to 4
+Back up /data without errors: 1 to 4, success

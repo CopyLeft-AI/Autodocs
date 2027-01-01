@@ -5,37 +5,43 @@ The section "### STEPS" at the end lists all steps in order. Each line has a num
 - "person": a command that somebody entered, with everything that happened until the next command. After "Then:" stands what the programs showed or asked and how the person answered. Special keys stand in square brackets: [Backspace] deletes the character before it, [Up] brings back an old input, [Enter] finishes the input.
 - "program": what a program shows by itself.
 - "group": several steps that you already put together.
+- "Result:" at the end of a line says whether the step worked: success, failure or unclear.
 
-Write one line for each goal and nothing else: what the person wanted to reach, in a few words, then the number of its first step and the number of its last step.
+Write one line for each goal and nothing else: what the person wanted to reach, in a few words, then the number of its first step and the number of its last step, then a comma, and then one of the words success, failure or unclear.
 
 ### RULES
 - A goal is why the person did something, not what was typed. There is no fixed list of kinds of goals. Find them out from the steps.
 - Commands that serve the same goal belong together, also when they are different programs: looking at something first, changing it, a try that failed, the next try, and checking the result.
 - A new goal begins when the person turns to a different subject.
 - Prefer few goals that say much. Never write a goal for every command, and never put everything into one goal only because it is in the same recording.
-- Every step belongs to one goal. A goal can be a single step: write its number twice, for example "105 to 105".
+- Every step belongs to one goal. A goal can be a single step: write its number twice, for example "105 to 105, success".
+- success means that the goal was reached in the end, also when a try before it failed. failure means that it was not reached, or that the last try failed. unclear means that the steps do not show it. Do not guess.
+- The name must be true for its own steps. Never name a goal after something that only happens in a later step: who only creates a connection has not used it yet.
 - Goals do not overlap. Each name occurs only once, and says how this goal differs from the others.
 - The descriptions were written by a model and can be wrong. If a description does not fit the text in quotes, trust the text.
 - Use only what is in the steps. Do not invent anything.
 
 ### EXAMPLE 1
-1. person "cat notes.txt[Enter]" - Read the notes. Then: Show the plan for today
-2. person "grep disk app.log[Enter]" - Search the log for the word disk. Then: Show two disk errors
-3. person "fd -h[Enter]" - Run the unknown command fd. Then: Show that fd does not exist
-4. person "df -h[Enter]" - Check the free disk space. Then: Show that the main disk is 98% full
-5. person "rm old.iso[Enter]" - Delete the file old.iso
-6. person "df -h[Enter]" - Check the free disk space. Then: Show that the main disk is 71% full
-7. person "adduser anna[Enter]" - Create the user anna. Then: Ask for a password; Leave the password empty; Confirm the new user
+1. person "cat notes.txt[Enter]" - Read the notes. Then: Show the plan for today. Result: success.
+2. person "grep disk app.log[Enter]" - Search the log for the word disk. Then: Show two disk errors. Result: success.
+3. person "fd -h[Enter]" - Run the unknown command fd. Then: Show that fd does not exist. Result: failure.
+4. person "df -h[Enter]" - Check the free disk space. Then: Show that the main disk is 98% full. Result: success.
+5. person "rm old.iso[Enter]" - Delete the file old.iso. Result: success.
+6. person "df -h[Enter]" - Check the free disk space. Then: Show that the main disk is 71% full. Result: success.
+7. person "adduser anna[Enter]" - Create the user anna. Then: Ask for a password; Leave the password empty; Confirm the new user. Result: success.
+8. person "mount /dev/sdb1 /mnt[Enter]" - Mount the USB stick. Then: Show that the device does not exist. Result: failure.
+9. person "mount /dev/sdc1 /mnt[Enter]" - Mount another device. Then: Show that the device does not exist. Result: failure.
 
 Answer:
-Read the plan for today: 1 to 1
-Find out why the disk reports errors, and free space: 2 to 6
-Create a user for Anna: 7 to 7
+Read the plan for today: 1 to 1, success
+Find out why the disk reports errors, and free space: 2 to 6, success
+Create a user for Anna: 7 to 7, success
+Mount the USB stick: 8 to 9, failure
 
 ### EXAMPLE 2
-1. person "make[Enter]" - Build the program. Then: Show an error in main.c
-2. person "vi main.c[Enter]" - Open main.c. Then: Show the file; Delete a line; Save the file and leave
-3. person "make[Enter]" - Build the program. Then: Show that the program was built
+1. person "make[Enter]" - Build the program. Then: Show an error in main.c. Result: failure.
+2. person "vi main.c[Enter]" - Open main.c. Then: Show the file; Delete a line; Save the file and leave. Result: success.
+3. person "make[Enter]" - Build the program. Then: Show that the program was built. Result: success.
 
 Answer:
-Build the program and repair the error in main.c: 1 to 3
+Build the program and repair the error in main.c: 1 to 3, success
