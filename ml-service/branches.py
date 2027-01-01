@@ -283,7 +283,7 @@ async def find_branches(
         if on_request:
             await on_request(f"Describing input {number + 1} of {len(inputs)} that was typed with corrections")
         xml = "".join(_xml(event) for event in events[first:last + 1])
-        whole = Event(idx=first_index + number, xml=xml)
+        whole = Event(idx=first_index + number, xml=xml, prompt_xml=xml, program=events[first].program)
         label = await annotate_one([*events[:first], whole], first, client, step, defer_long_retries=defer_long_retries)
         if label is None:
             continue

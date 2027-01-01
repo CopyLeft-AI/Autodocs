@@ -29,6 +29,8 @@ def steps(actors):
     ("b: error 102, repair 103\na: error 101, repair 102 to 103", {0: "error", 1: "error", 2: "repair"}),
     # Nothing is repaired before it went wrong, and unknown numbers mean nothing.
     ("a: error 103, repair 101 to 102\nb: error 190, repair 191\nc: error 4, no repair", {2: "error"}),
+    # A step cannot repair itself.
+    ("a: error 103, repair 103 to 103", {}),
     ("none", {}),
     ("There are no errors in steps 101 to 107.", {}),
 ])
@@ -45,6 +47,12 @@ def test_the_examples_in_the_prompt_are_read_as_written():
         moved = re.sub(r"(?<=[r ])(\d+)(?=,| to|$)", lambda m: str(int(m[1]) + 100), answer, flags=re.M)
         found.append(marks.read_marks(moved, steps("p" if actor == "person" else "o" for _, actor in numbers)))
     assert found == [{1: "error", 2: "repair", 3: "repair", 6: "error", 9: "repair", 10: "repair", 11: "repair", 13: "error"}, {}]
+
+
+def test_the_steps_that_delete_are_named():
+    listed = [Step(n, n, act, "x") for n, act in enumerate(['person "nslo"', 'person "[Backspace x5]"', 'program "[Backspace]"', 'person "ls[Enter]"'])]
+    assert marks.build_marks_prompt(listed).endswith("### STEPS THAT DELETE TEXT\n102\n\nAnswer:")
+    assert marks.build_marks_prompt(listed[2:]).endswith("### STEPS THAT DELETE TEXT\nnone\n\nAnswer:")
 
 
 def ask(count, answer, monkeypatch):

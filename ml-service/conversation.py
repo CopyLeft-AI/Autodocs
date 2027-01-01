@@ -18,10 +18,10 @@ from its beginning, by the next request.
 
 import html
 import re
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
-from typing import AsyncIterator, Awaitable, Callable, List, Optional, Sequence, Tuple
+from typing import AsyncIterator, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
 import httpx
 
@@ -45,10 +45,12 @@ LABEL_TOKENS = 500
 # The models copy what a person entered. Of a pasted script they only see the
 # beginning and the end, so that the copy fits into the answer.
 LINE_CHARS = 300
+# Of an output the model sees its rows, but not many that begin alike.
+OUTPUT_CHARS = 900
 TYPED_CHARS = 200
 TEMPLATE_TOKENS = 64
 # A list of segments for more lines than this would not fit into the answer.
-LONGEST_PART = 60
+LONGEST_PART = 40
 # A request that fails because it is too long is halved down to this many lines.
 SMALLEST_PART = 6
 # An answer may leave out this many lines at the beginning of a part.
@@ -56,6 +58,10 @@ MAY_SKIP = 2
 
 _KEY = re.compile(r"<user_input\b(?:[^>]*[^>/])?>([^<]*)</user_input>")
 _ENTERED = re.compile(r'<user_input\b[^>]* entered="([^"]*)"')
+# At the beginning of an answer line: who acts there.
+_WHO = re.compile(r"^\W*(?P<who>[^:\"\n]{1,60}?)\s*:")
+_PROGRAM = re.compile(r"[\w.+-]{1,30}")
+UNKNOWN = "unknown"
 _START = re.compile(r'(?:: *"(?P<text>.*)" *)?\bon line (?P<line>\d+)[ .]*$', re.MULTILINE)
 
 
@@ -70,26 +76,44 @@ def is_blank(chunk) -> bool:
     return chunk.text.endswith("/>")
 
 
-def build_split_prompt(lines: Sequence[Line], first: int, end: int) -> str:
-    """Ask for the segments in lines[first:end]."""
+def build_split_prompt(lines: Sequence[Line], first: int, end: int, program: Optional[str] = None) -> str:
+    """Ask for the segments in lines[first:end]; `program` runs when the first of them begins."""
     heading = f"### RECORDING, line {FIRST_LINE} to line {FIRST_LINE + end - first - 1}"
-    recording = [as_xml(line, LINE_CHARS, FIRST_LINE + i) for i, line in enumerate(lines[first:end])]
-    return "\n\n".join((prompt_text("common"), prompt_text("model0"), "\n".join((heading, *recording))))
+    recording = [
+        as_xml(line, LINE_CHARS if line.person else OUTPUT_CHARS, FIRST_LINE + i, alike=1)
+        for i, line in enumerate(lines[first:end])
+    ]
+    running = f"### THE PROGRAM THAT RUNS AT THE BEGINNING\n{program or UNKNOWN}"
+    return "\n\n".join((prompt_text("common"), prompt_text("model0"), running, "\n".join((heading, *recording))))
 
 
-def _begins_with(line: Line, text: str) -> bool:
-    """Whether the model can mean this line when it quotes `text`."""
-    quoted, shown = ("".join(html.unescape(t).split()) for t in (text, line.text))
+def _begins_with(shown: str, text: str) -> bool:
+    """Whether the model can mean this line or row when it quotes `text`."""
+    quoted, shown = ("".join(html.unescape(t).split()) for t in (text, shown))
     return bool(quoted) and shown.startswith(quoted[:20])
 
 
-def read_starts(answer: str, lines: Sequence[Line], first: int, end: int) -> List[int]:
-    """The lines of the part that the answer names as the first of a segment.
+def program_name(who: str) -> str:
+    """The name of a program from an answer, or "unknown" when it is no name."""
+    name = who.strip(" *`'<>[]()").rpartition("/")[2].lower()
+    return name if _PROGRAM.fullmatch(name) and name not in ("program", "shell", "system", "person", "user") else UNKNOWN
+
+
+@dataclass
+class Start:
+    """Where a segment begins, as the model named it."""
+    line: int
+    element: int  # Of the recording: a segment can begin inside a line, at a row of its own.
+    program: Optional[str]  # None when the person acts, or the model did not say who.
+
+
+def read_segments(answer: str, lines: Sequence[Line], first: int, end: int) -> List[Start]:
+    """The segments of the part that the answer names, in order.
 
     Models copy the text reliably, but sometimes the number of a line next to it.
     So if the text is not in the named line, but in one close to it, that is meant.
     """
-    starts = set()
+    starts: Dict[int, Start] = {}
     for match in _START.finditer(answer):
         index = first + int(match["line"]) - FIRST_LINE
         text = match["text"]
@@ -97,20 +121,27 @@ def read_starts(answer: str, lines: Sequence[Line], first: int, end: int) -> Lis
             continue
         if text == "" and not lines[index].person:
             continue  # A program that says nothing has no segment.
-        if text and not _begins_with(lines[index], text):
-            near = [i for i in range(max(first, index - 3), min(end, index + 4)) if _begins_with(lines[i], text)]
-            index = near[0] if len(near) == 1 else index
-        starts.add(index)
-    return sorted(starts)
+        element = lines[index].start
+        if text and not _begins_with(lines[index].text, text):
+            near = [i for i in range(max(first, index - 3), min(end, index + 4)) if _begins_with(lines[i].text, text)]
+            inside = [element for element, row in lines[index].rows if _begins_with(row, text)]
+            if inside:
+                element = inside[0]
+            elif len(near) == 1:
+                index, element = near[0], lines[near[0]].start
+        who = _WHO.match(answer[answer.rfind("\n", 0, match.start()) + 1:match.end()])
+        program = program_name(who["who"]) if who and not lines[index].person else None
+        starts.setdefault(element, Start(index, element, program))
+    return [starts[element] for element in sorted(starts)]
 
 
-def last_that_fits(lines: Sequence[Line], first: int, step: StepConfig) -> int:
+def last_that_fits(lines: Sequence[Line], first: int, step: StepConfig, program: Optional[str] = None) -> int:
     """End of the longest part from `first` that leaves room for the answer."""
     room = context_tokens() - step.output_tokens - TEMPLATE_TOKENS
     low, high = first + 1, min(len(lines), first + LONGEST_PART)
     while low < high:
         middle = (low + high + 1) // 2
-        if estimate_tokens(build_split_prompt(lines, first, middle)) <= room:
+        if estimate_tokens(build_split_prompt(lines, first, middle, program)) <= room:
             low = middle
         else:
             high = middle - 1
@@ -163,8 +194,13 @@ async def stream_split_decisions(
     *,
     defer_long_retries: bool = False,
     limiter: Optional[RequestLimiter] = None,
+    program: Optional[str] = None,
 ) -> AsyncIterator[Tuple[int, object, bool]]:
-    """Yield (index, chunk, begins_segment) in order, like the key-by-key way."""
+    """Yield (index, chunk, begins_segment) in order, like the key-by-key way.
+
+    `program` is the one the recording begins with. A chunk that begins a segment
+    gets the name of the program that speaks there, or that the person talks to.
+    """
     # Thinking makes this step worse: the model walks through the recording key by
     # key, runs out of tokens and then lists the keys instead of the segments.
     full = replace(step, max_tokens=max(step.max_tokens, ANSWER_TOKENS), allow_thinking=False)
@@ -172,9 +208,9 @@ async def stream_split_decisions(
     lines = read_lines([chunk.text for chunk in chunks])
     total = len(lines)
 
-    async def ask(first: int, end: int) -> Tuple[int, List[int]]:
+    async def ask(first: int, end: int, program: Optional[str]) -> Tuple[int, List[Start]]:
         """Segment starts from `first`, and the end of the part they are for."""
-        incomplete: Optional[Tuple[int, List[int]]] = None
+        incomplete: Optional[Tuple[int, List[Start]]] = None
         while True:
             # One line of the answer per segment: a short part needs a short answer,
             # and a model that repeats itself is stopped early.
@@ -188,16 +224,16 @@ async def stream_split_decisions(
                 async with limiter.slot(RequestLimiter.BOUNDARY_PRIORITY):
                     if before_request:
                         await before_request()
-                    prompt = build_split_prompt(lines, first, end)
+                    prompt = build_split_prompt(lines, first, end, program)
                     answer = await run_inference(step, lambda: complete(client, prompt, step, defer_long_retries=defer_long_retries))
-                starts = read_starts(answer, lines, first, end)
+                starts = read_segments(answer, lines, first, end)
                 # A part begins where a segment begins. If the answer begins much
                 # later, the model skipped lines: ask for exactly these again.
-                if starts and starts[0] - first <= MAY_SKIP:
+                if starts and starts[0].line - first <= MAY_SKIP:
                     return end, starts
                 if starts:
                     incomplete = incomplete or (end, starts)
-                    end = starts[0]
+                    end = starts[0].line
                     continue
                 if incomplete:
                     return incomplete
@@ -207,10 +243,11 @@ async def stream_split_decisions(
                 if incomplete:
                     return incomplete
                 failure = error
-                # Too short to halve again: use what the model did name.
-                if end - first <= SMALLEST_PART and isinstance(error, AnswerTooLong):
-                    starts = read_starts(error.partial, lines, first, end)
-                    if starts:
+                # What the model did name is good: the next part goes on from there.
+                if isinstance(error, AnswerTooLong):
+                    starts = read_segments(error.partial, lines, first, end)
+                    enough = len(starts) > 2 and starts[0].line - first <= MAY_SKIP and starts[-1].line > first
+                    if enough or (starts and end - first <= SMALLEST_PART):
                         return end, starts
             finally:
                 inference_target.reset(target_token)
@@ -224,16 +261,22 @@ async def stream_split_decisions(
     # What comes before the first readable line belongs to it.
     done = 0
     while first < total:
-        end, starts = await ask(first, last_that_fits(lines, first, full))
-        last = starts[-1]
+        end, starts = await ask(first, last_that_fits(lines, first, full, program), program)
+        last = starts[-1].line
         # Read the last segment again unless it is the only one, or nothing
         # follows it: the part may end inside it, or the model stopped early.
         if last > first and last < total - 1:
             end = last
-        named = {lines[i].start for i in starts if first < i < end}
+        kept = [start for start in starts if start.line < end]
+        named = {start.element for start in kept if start.element > lines[first].start}
+        speakers = {start.element: start.program for start in kept}
         until = lines[end].start if end < total else len(chunks)
         for i in range(done, until):
-            yield i, chunks[i], begins if i == done else i in named
+            new = begins if i == done else i in named
+            if new:
+                program = speakers.get(lines[first].start if i == done else i) or program
+                chunks[i].program = program
+            yield i, chunks[i], new
         begins = end == last
         first, done = end, until
     for i in range(done, len(chunks)):

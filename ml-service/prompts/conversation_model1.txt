@@ -8,6 +8,7 @@ The recording is already split into segments. Write a label for the one segment 
 - Sometimes the segment is a whole input together with its corrections. Then say what the finished line does, and which error was corrected.
 - `<finished_line>` is the whole line that was run, as the terminal showed it. If it is there, copy it to "input" and say what exactly this line does. Never say that another line from the keys was run: [Up] only passes by older lines until the right one stands there.
 - If the segment of the person has no [Enter], the input is not finished and no program has answered yet. Then write only what is typed or deleted, for example "Type 'dg'". Never write that it shows, checks or corrects something.
+- `<program>` is the program that speaks in this segment, or that gets the input of the person. `<screen_before>` is what stood on the screen directly before the input. If a program asked something there, the input is the answer: say what the person decides, for example "Answer no: do not delete the files". Keys such as `q`, `n` or `/` have a different meaning in each program, for example in the pager less.
 - If a program speaks, "input" is an empty string. Say what the program shows, asks or waits for. Do not say that it changes something.
 - Describe only what is in this segment. If you do not know a command, say so instead of guessing.
 - The summaries in `<neighbor_tail>` were written by a model and can be wrong. If they disagree with the recording, trust the recording.
@@ -70,6 +71,13 @@ Answer: {"input": "df", "annotation": "Check free disk space again", "listens": 
 <typed>vi a</typed>
 Segment: <user_input>vi a[Enter]</user_input>
 Answer: {"input": "vi a", "annotation": "Open the file a in the vi editor", "listens": "vi", "depth": -1}
+
+<still_open>nothing</still_open>
+<program>rm</program>
+<screen_before>rm: remove 3 files? [y/N]</screen_before>
+<typed>n</typed>
+Segment: <user_input>n[Enter]</user_input>
+Answer: {"input": "n", "annotation": "Answer no: do not remove the 3 files", "listens": "shell", "depth": 0}
 
 <still_open>Open the file a in the vi editor</still_open>
 Segment: <system_output>"a" 3 lines, 41 bytes</system_output>

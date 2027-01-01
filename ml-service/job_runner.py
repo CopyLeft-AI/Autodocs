@@ -245,20 +245,23 @@ class JobRunner:
             return  # Cancelled in the instant between starting and being tracked.
         content = await self.store.input_content(job_id)
         await self.store.stage(job_id, "parse", 1, "Reading and validating the asciinema recording.")
-        flat_xml = parser0.cast_to_xml(content, strip_annotations=True)
-        await self.store.progress(job_id, "parse", 1, 1, "Terminal recording parsed into model input.")
-        await self.store.complete_stage(job_id, "parse", "Terminal recording parsed successfully.")
-
         # Settings are read once per job, so editing the configuration never
         # changes a job that is already running.
         config = load_config()
         boundary_step, annotate_step = apply_options(config, state.get("options"))
+        conversation = boundary_step.prompt_style == "conversation"
+        if conversation:
+            content = parser0.separate_last_rows(content)
+        flat_xml = parser0.cast_to_xml(content, strip_annotations=True)
+        await self.store.progress(job_id, "parse", 1, 1, "Terminal recording parsed into model input.")
+        await self.store.complete_stage(job_id, "parse", "Terminal recording parsed successfully.")
+
         # "conversation": the models read the recording without control codes. The
         # stored events keep them, and both versions have the same lines.
-        readable_xml = (
-            parser0.cast_to_xml(content, strip_controls=True)
-            if boundary_step.prompt_style == "conversation" else None
-        )
+        readable_xml = parser0.cast_to_xml(content, strip_controls=True) if conversation else None
+        # Passed only when known, so the plain call stays the one that callers and tests know.
+        started = parser0.started_program(content) if conversation else None
+        begins_with = {"program": started} if started else {}
         chunks = model0.extract_chunks(readable_xml or flat_xml)
         total_chunks = len(chunks)
         parallel = model0.boundary_concurrency(state.get("requestedConcurrency"), boundary_step, config)
@@ -297,21 +300,23 @@ class JobRunner:
         async def find_boundaries(client: httpx.AsyncClient) -> None:
             splitter = EventSplitter(flat_xml)
             readable = EventSplitter(readable_xml) if readable_xml else None
+            program: str | None = None  # Of the event that is still open.
 
             def hand_over(event_xml: str | None, prompt_xml: str | None = None) -> None:
                 if event_xml is not None:
-                    event = model1.Event(idx=len(events), xml=event_xml, prompt_xml=prompt_xml)
+                    event = model1.Event(idx=len(events), xml=event_xml, prompt_xml=prompt_xml, program=program)
                     events.append(event)
                     ready.put_nowait(event)
 
             try:
-                async for _, chunk, is_new in model0.stream_boundary_decisions(chunks, client, parallel, control.checkpoint, boundary_step, defer_long_retries=True, limiter=limiter):
+                async for _, chunk, is_new in model0.stream_boundary_decisions(chunks, client, parallel, control.checkpoint, boundary_step, defer_long_retries=True, limiter=limiter, **begins_with):
                     progress["chunks_done"] += 1
                     progress["boundaries"] += int(is_new)
                     hand_over(
                         splitter.advance(chunk.ts, is_new),
                         readable.advance(chunk.ts, is_new) if readable else None,
                     )
+                    program = getattr(chunk, "program", None) or program
                     await self.store.progress(
                         job_id, "boundaries", progress["chunks_done"], total_chunks,
                         f"Checked {progress['chunks_done']} of {total_chunks} chunks; found {progress['boundaries']} event boundaries{mode}.",

@@ -46,8 +46,9 @@ def recording(*turns):
             before = key
             echo = {"\r": "\r\n\x1b[?2004l\r", "\x7f": "\b\x1b[K"}.get(key, key)
             events += [["i", key], ["o", echo]]
-        for output in (*outputs, PROMPT):
-            starts.append(len(events))
+        for number, output in enumerate((*outputs, PROMPT)):
+            # The output begins with the line break that Enter causes.
+            starts.append(len(events) - (number == 0))
             events.append(["o", output])
     lines = [json.dumps([round(0.5 + n * 0.1, 3), *event]) for n, event in enumerate(events)]
     return "\n".join([json.dumps({"version": 2, "width": 80, "height": 24}), *lines]), starts
@@ -55,6 +56,10 @@ def recording(*turns):
 
 def chunks_of(cast):
     return model0.extract_chunks(parser0.cast_to_xml(cast, strip_controls=True))
+
+
+def starts_of(answer, lines, first, end):
+    return [start.line for start in conversation.read_segments(answer, lines, first, end)]
 
 
 def split(chunks, answer, monkeypatch, **changes):
@@ -116,8 +121,8 @@ def test_a_segment_longer_than_one_part_stays_one_segment(monkeypatch):
         return "\n".join(f'x: "y" on line {n}' for n in dict.fromkeys(named))
 
     starts, prompts = split(chunks_of(cast), answer, monkeypatch)
-    assert len(prompts) > 3
-    assert starts == [0, 1, 3, 403]
+    assert len(prompts) == 1 and "[399 more rows that begin with \"line\"]" in prompts[0]
+    assert starts == [0, 1, 2, 403]
 
 
 def test_the_rest_is_read_again_when_the_model_stops_early(monkeypatch):
@@ -145,6 +150,19 @@ def test_a_part_that_fails_is_halved(monkeypatch, problem):
     starts, prompts = split(chunks_of(cast), answer, monkeypatch)
     assert len(prompts) > 1
     assert starts == expected
+
+
+def test_the_segments_of_an_answer_that_is_too_long_are_kept(monkeypatch):
+    cast, expected = recording(*SESSION * 3)
+    calls = []
+
+    def answer(prompt):
+        text = dummy_inference.split_answer(prompt)
+        calls.append(re.search(r"line (\d+) to", prompt.rpartition("### RECORDING, ")[2])[1])
+        return AnswerTooLong("\n".join(text.splitlines()[:8]) + "\nbash: wai") if len(calls) == 1 else text
+
+    starts, prompts = split(chunks_of(cast), answer, monkeypatch)
+    assert starts == expected and len(prompts) == 2
 
 
 def test_skipped_lines_at_the_beginning_are_asked_again(monkeypatch):
@@ -223,7 +241,7 @@ def test_a_model_that_never_stops_costs_little_and_its_segments_count(monkeypatc
     async def run():
         return [i async for i, _, new in model0.stream_boundary_decisions(chunks_of(cast), None, step=step()) if new]
 
-    assert asyncio.run(run()) == [0, 1, 7, 8]
+    assert asyncio.run(run()) == [0, 1, 6, 8]
     assert max(limits) <= 200 + 40 * 9
 
 
@@ -264,7 +282,7 @@ def shown(*parts):
 def test_everything_done_without_a_change_is_one_line():
     keys = [*"ip an", "[Backspace]", *"ddr", "\n"]
     assert shown(("o", "$ "), ("i", keys), ("o", "1: lo\n"), ("o", "$ ")) == [
-        ("o", 0, "$ "), ("i", 1, "ip an"), ("i", 11, "[Backspace]"), ("i", 13, "ddr[Enter]"), ("o", 21, "1: lo"), ("o", 22, "$ ")]
+        ("o", 0, "$ "), ("i", 1, "ip an"), ("i", 11, "[Backspace]"), ("i", 13, "ddr[Enter]"), ("o", 20, "1: lo"), ("o", 22, "$ ")]
     assert shown(("i", [*"nslo", *["[Backspace]"] * 5, "\n"])) == [("i", 0, "nslo"), ("i", 8, "[Backspace x5][Enter]")]
     assert shown(("i", [*"ls", "[Left]", "[Left]", "x", "[Ctrl+C]"])) == [
         ("i", 0, "ls"), ("i", 4, "[Left x2]"), ("i", 8, "x"), ("i", 10, "[Ctrl+C]")]
@@ -292,26 +310,26 @@ def test_only_echoes_are_left_out(pairs, expected):
 
 
 def test_line_numbers_are_read_strictly():
-    lines = lines_of(*[("o", f"text {n}") for n in range(20)])
+    lines = lines_of(*[(kind, f"text {n}\n") for n in range(10) for kind in "oi"])
     answer = 'a: "copied\nwith a line break" on line 101\nb: "on line 105" on line 103.\nc: "x" on line 7\nd: "y" on line 999'
-    assert conversation.read_starts(answer, lines, 0, 20) == [0, 2]
-    assert conversation.read_starts(answer, lines, 5, 20) == [5, 7]
+    assert starts_of(answer, lines, 0, 20) == [0, 2]
+    assert starts_of(answer, lines, 5, 20) == [5, 7]
 
 
 def test_the_text_decides_when_the_number_is_of_a_line_next_to_it():
-    lines = lines_of(("o", "$ "), ("i", [*"ip an", "[Backspace]", *"ddr", "\n"]), ("o", "1: lo: <UP>"), ("o", "$ "))
-    assert conversation.read_starts('x: "ddr" on line 102', lines, 0, len(lines)) == [3]
-    assert conversation.read_starts('x: "1: lo: &lt;UP" on line 104', lines, 0, len(lines)) == [4]
+    lines = lines_of(("o", "$ "), ("i", [*"ip an", "[Backspace]", *"ddr", "\n"]), ("o", "1: lo: <UP>\n"), ("o", "$ "))
+    assert starts_of('x: "ddr" on line 102', lines, 0, len(lines)) == [3]
+    assert starts_of('x: "1: lo: &lt;UP" on line 104', lines, 0, len(lines)) == [4]
     # Not when two lines fit, or none: then the number counts.
-    assert conversation.read_starts('x: "$ " on line 104', lines, 0, len(lines)) == [3]
-    assert conversation.read_starts('x: "$ " on line 103', lines, 0, len(lines)) == [2]
-    assert conversation.read_starts('x: "ip addr" on line 102', lines, 0, len(lines)) == [1]
+    assert starts_of('x: "$ " on line 104', lines, 0, len(lines)) == [3]
+    assert starts_of('x: "$ " on line 103', lines, 0, len(lines)) == [2]
+    assert starts_of('x: "ip addr" on line 102', lines, 0, len(lines)) == [1]
 
 
 def test_a_program_that_says_nothing_is_no_segment():
     lines = lines_of(("i", "y\n"), ("o", "$ "), ("i", "\n"))
     answer = 'a: "y" on line 101\nb: "" on line 102\nc: "[Enter]" on line 103'
-    assert conversation.read_starts(answer, lines, 0, len(lines)) == [0, 2]
+    assert starts_of(answer, lines, 0, len(lines)) == [0, 2]
 
 
 def test_model_0_does_not_think_in_this_style(monkeypatch):
@@ -412,9 +430,14 @@ def test_the_example_for_model_0_is_correct():
     lines = [reading.Line(i, kind == "user_input", html.unescape(text)) for i, (kind, _, text) in enumerate(found)]
     named = re.findall(r'^[^"]+: "(.*)" on line (\d+)$', answer, re.M)
     assert len(named) == len(answer.splitlines())
-    assert all(conversation._begins_with(lines[int(number) - 1], text) for text, number in named)
+    # A second segment of the same line begins with one of its rows.
+    for text, number in named:
+        assert any(conversation._begins_with(row, text) for row in lines[int(number) - 1].text.splitlines()), text
     numbers = [int(number) - 1 for _, number in named]
-    assert numbers == sorted(set(numbers)) and {i for i, line in enumerate(lines) if line.person} <= set(numbers)
+    assert numbers == sorted(numbers) and set(numbers) == set(range(len(lines)))
+    who = re.findall(r"^([^:]+): ", answer, re.M)
+    assert [name == "person" for name in who] == [lines[number].person for number in numbers]
+    assert all(conversation.program_name(name) == name for name in who if name != "person")
 
 
 def test_model_1_gets_the_typed_text():

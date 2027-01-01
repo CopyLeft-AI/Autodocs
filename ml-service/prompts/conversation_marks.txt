@@ -5,7 +5,9 @@ The section "### STEPS" at the end lists all steps in order. Each line has a num
 - "person": what somebody enters. Special keys stand in square brackets: [Backspace] deletes the character before it, [Backspace x3] is three times this key, [Up] brings back an old input, [Enter] finishes the input.
 - "program": what a program shows.
 
-Write one line for each error and nothing else: what was wrong, in a few words, then the number of the step with the error, then the first and the last number of its repair.
+The section "### STEPS THAT DELETE TEXT" after the list names the steps in which the person deletes something. Look at each of them: deleted text nearly always was an error. Then the step before the deletion is the error, and the repair begins with the deletion and ends with the step in which the text is right.
+
+Write one line for each error, in the order of the steps, and nothing else: what was wrong, in a few words, then the number of the step with the error, then the first and the last number of its repair.
 
 ### RULES
 - An error is a step of the person that went wrong: a text that the person takes back or corrects, a command that does not exist, or a command that the program refuses or that fails.
@@ -13,6 +15,7 @@ Write one line for each error and nothing else: what was wrong, in a few words, 
 - The repair is what the person does afterwards to make it right: deleting the wrong text and typing the right one, or trying a better command. It ends with the step in which it is right.
 - If the person never makes it right, write: no repair
 - If a repair contains a new error, write a line of its own for that one.
+- A command that works is no error, also when it shows errors of something else, for example a log.
 - Stopping a program with [Ctrl+C], waiting, or a result that is only surprising is no error.
 - The descriptions were written by a model and can be wrong. If a description does not fit the text in quotes, trust the text.
 - Use only what is in the steps. Do not invent anything.
@@ -35,6 +38,9 @@ Write one line for each error and nothing else: what was wrong, in a few words, 
 14. person "cat /root/key[Enter]" - Show the file key
 15. program "cat: /root/key: Permission denied" - Show that the file cannot be read
 
+### STEPS THAT DELETE TEXT
+3, 11
+
 Answer:
 Wrong letter in "dg": error 2, repair 3 to 4
 Wrong name of the service: error 7, repair 10 to 12
@@ -45,6 +51,11 @@ No permission to read the file: error 14, no repair
 2. program "64 bytes from 192.0.2.7" - Show an answer
 3. person "[Ctrl+C]" - Stop the ping
 4. program "1 packets transmitted, 1 received" - Show the result
+5. person "journalctl -b[Enter]" - Show the log of the system
+6. program "wlan0: connection failed" - Show that the connection failed
+
+### STEPS THAT DELETE TEXT
+none
 
 Answer:
 none

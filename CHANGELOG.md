@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Read output as the screen showed it, and name the program
 - Mark errors and their repair, red and green in the tree and graphs
 - Tell Model 1 the line that was really run
 - Make each corrected input one branch

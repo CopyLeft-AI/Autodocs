@@ -25,12 +25,17 @@ ERROR, REPAIR = "error", "repair"
 # The next part begins this many steps earlier, so that a repair is seen with its error.
 OVERLAP = 10
 
+_DELETES = re.compile(r'person "\[(?:Backspace|Delete|Ctrl\+[HUW])\b')
 _NUMBERS = r"(\d+)(?:\s*(?:to|-)\s*(\d+))?"
 _FOUND = re.compile(rf"\berror\s+{_NUMBERS}\s*(?:[,;]\s*)?(?:repair\s+{_NUMBERS}|no repair)", re.IGNORECASE)
 
 
 def build_marks_prompt(steps: Sequence[Step]) -> str:
-    return "\n\n".join((prompt_text("marks"), step_list(steps), "Answer:"))
+    """The list of steps, and which of them delete something: models overlook single keys in a long list."""
+    deleting = [str(FIRST_LINE + i) for i, step in enumerate(steps) if _DELETES.match(step.act)]
+    return "\n\n".join((
+        prompt_text("marks"), step_list(steps), f"### STEPS THAT DELETE TEXT\n{', '.join(deleting) or 'none'}", "Answer:",
+    ))
 
 
 def read_marks(answer: str, steps: Sequence[Step]) -> Dict[int, str]:
@@ -47,6 +52,8 @@ def read_marks(answer: str, steps: Sequence[Step]) -> Dict[int, str]:
                 marks[step.first] = mark
 
     for error, error_end, repair, repair_end in _FOUND.findall(answer):
+        if repair == error:
+            continue  # Nothing repairs itself.
         put(error, error_end, ERROR)
         if repair and int(repair) > int(error):
             put(repair, repair_end, REPAIR)

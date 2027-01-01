@@ -192,18 +192,22 @@ async def process_recording(body: RecordingRequest):
     logger.info("processing %s (%d bytes)", title, len(body.content))
 
     try:
-        flat_xml = parser0.cast_to_xml(body.content, strip_annotations=True)
+        parser0.cast_to_xml(body.content, strip_annotations=True)
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"parser0 failed: {e}") from e
 
     options = body.options.model_dump(exclude_none=True) if body.options else None
     boundary_step, annotate_step = apply_options(service_config.load_config(), options)
+    conversation = boundary_step.prompt_style == "conversation"
+    content = parser0.separate_last_rows(body.content) if conversation else body.content
+    flat_xml = parser0.cast_to_xml(content, strip_annotations=True)
+    programs: list[str | None] = []
     async with httpx.AsyncClient() as client:
-        readable_xml = (
-            parser0.cast_to_xml(body.content, strip_controls=True)
-            if boundary_step.prompt_style == "conversation" else flat_xml
+        readable_xml = parser0.cast_to_xml(content, strip_controls=True) if conversation else flat_xml
+        new_event_timestamps = await model0.find_new_event_timestamps(
+            readable_xml, client, step=boundary_step,
+            program=parser0.started_program(content), programs=programs,
         )
-        new_event_timestamps = await model0.find_new_event_timestamps(readable_xml, client, step=boundary_step)
         logger.info("model0: %d new-event boundaries", len(new_event_timestamps))
 
         event_xml = restructure.restructure_xml_to_events(flat_xml, new_event_timestamps)
@@ -218,6 +222,9 @@ async def process_recording(body: RecordingRequest):
                 readable = restructure.restructure_xml_to_events(readable_xml, new_event_timestamps)
                 for event, clean in zip(events, model1.events_of(etree.fromstring(readable.encode())), strict=True):
                     event.prompt_xml = clean.xml
+                if len(programs) == len(events):
+                    for event, program in zip(events, programs):
+                        event.program = program
             preds = await model1.annotate_events(events, client, step=annotate_step)
             found = []
             if annotate_step.prompt_style == "conversation":
