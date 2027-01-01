@@ -10,6 +10,8 @@ import sys
 import xml.dom.minidom
 import xml.etree.ElementTree as ET
 
+from input_line import InputLine
+
 # Colors, cursor movements, window titles and other codes for the terminal.
 CONTROL_CODE_RE = re.compile(
     r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[ -/]*[0-Z\\^-~]"
@@ -76,11 +78,13 @@ def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool
     """Parse asciinema .cast lines (JSON header + one JSON array per event).
 
     `strip_controls` leaves out the codes a terminal never shows as text, and
-    gives special keys a name. The default only loses their first character, as the trained Model 0 expects.
+    gives special keys a name. Where a line was finished with Enter, `entered` is
+    the text that the terminal showed in it. The default only loses their first character, as the trained Model 0 expects.
     There is one element per event either way.
     """
     root = None
     unfinished = ""
+    input_line, last_key = InputLine(), None
     header_parsed = False
 
     for line in lines:
@@ -126,10 +130,15 @@ def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool
         if event_type == "i":
             elem = ET.SubElement(root, "user_input")
             if strip_controls:
+                input_line.key(content)
+                last_key = elem
                 content = name_keys(PASTE_MARK_RE.sub("", content))
         elif event_type == "o":
             elem = ET.SubElement(root, "system_output")
             if strip_controls:
+                entered = input_line.output(content)
+                if entered and last_key is not None:
+                    last_key.set("entered", remove_invalid_xml_chars(entered))
                 content = CONTROL_CODE_RE.sub("", unfinished + content)
                 rest = UNFINISHED_CODE_RE.search(content)
                 unfinished = rest.group() if rest else ""

@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Tell Model 1 the line that was really run
 - Make each corrected input one branch
 - Read one line per action instead of one per key
 - Show errors and their repair as steps of one input

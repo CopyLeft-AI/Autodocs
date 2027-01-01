@@ -54,7 +54,8 @@ SMALLEST_PART = 6
 # An answer may leave out this many lines at the beginning of a part.
 MAY_SKIP = 2
 
-_KEY = re.compile(r"<user_input\b[^>/]*>([^<]*)</user_input>")
+_KEY = re.compile(r"<user_input\b(?:[^>]*[^>/])?>([^<]*)</user_input>")
+_ENTERED = re.compile(r'<user_input\b[^>]* entered="([^"]*)"')
 _START = re.compile(r'(?:: *"(?P<text>.*)" *)?\bon line (?P<line>\d+)[ .]*$', re.MULTILINE)
 
 
@@ -263,6 +264,12 @@ def input_line(event_xml: str) -> Optional[str]:
                 del text[-1:]
             text.extend(part)
     return "".join(text)
+
+
+def entered_line(event_xml: str) -> Optional[str]:
+    """The line these keys finished, as the terminal showed it; None when it is not certain."""
+    lines = _ENTERED.findall(event_xml)
+    return shorten(html.unescape(lines[-1]), TYPED_CHARS) if lines and finishes_input(event_xml) else None
 
 
 def finishes_input(event_xml: str) -> bool:
