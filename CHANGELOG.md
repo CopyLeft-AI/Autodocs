@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Legacy deployment · require Node.js 22 for PR13 build
 - Legacy deployment · execute local DEV commands without SSH loopback
 - Legacy deployment · add locked build-only phase for DEV and PROD
 - Legacy deployment · select target and IP from private config

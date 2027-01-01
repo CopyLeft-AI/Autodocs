@@ -56,8 +56,8 @@ ml="\$release/ml-service"
     { echo "Python-Lockdatei fehlt." >&2; exit 1; }
 
 node_version=\$(node --version)
-[[ "\$node_version" == v20.* ]] ||
-    { echo "Erwartet wird Node.js 20.x, gefunden: \$node_version" >&2; exit 1; }
+[[ "\$node_version" == v22.* ]] ||
+    { echo "Erwartet wird Node.js 22.x, gefunden: \$node_version" >&2; exit 1; }
 
 [[ -d "\$web" && ! -L "\$web" ]] ||
     { echo "Ungueltiges Web-Release-Verzeichnis." >&2; exit 1; }
