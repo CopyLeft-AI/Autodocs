@@ -18,6 +18,7 @@ from cloudtemple import chat_completion
 from llamacpp_chat import chat_completion as llama_chat_completion
 from inference_retry import InferenceTarget, inference_target
 from inference_retry import run_inference, subject
+from conversation import stream_split_decisions
 from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from concurrency import RequestLimiter, effective_concurrency
 from config import StepConfig, load_config
@@ -133,7 +134,7 @@ def boundary_concurrency(requested: Optional[int] = None, step: Optional[StepCon
     """Parallel boundary requests: one while each decision needs the previous."""
     config = config or load_config()
     step = step or config.steps["boundaries"]
-    return 1 if history_enabled(step) else effective_concurrency(requested, step, config)
+    return 1 if step.prompt_style == "conversation" or history_enabled(step) else effective_concurrency(requested, step, config)
 
 
 def format_decision(chunk: Chunk, is_new: bool) -> str:
@@ -354,8 +355,17 @@ async def stream_boundary_decisions(
     The first failed request stops everything at once: requests not yet sent are
     never sent, the ones in flight are cancelled, and the original error is raised
     without waiting for earlier, slower chunks to finish.
+
+    With the prompt style "conversation" one request covers many chunks and the
+    requests follow each other; see conversation.py.
     """
     step = step or load_config().steps["boundaries"]
+    if step.prompt_style == "conversation":
+        async for decision in stream_split_decisions(
+            chunks, client, step, before_request, defer_long_retries=defer_long_retries, limiter=limiter,
+        ):
+            yield decision
+        return
     plan = plan_decisions(chunks, step)
     # Passed only when set, so the plain call stays the one callers and tests know.
     retry_options = {"defer_long_retries": True} if defer_long_retries else {}

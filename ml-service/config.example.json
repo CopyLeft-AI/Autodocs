@@ -3,7 +3,8 @@
   "processing": {
     "remoteApiConcurrency": 8,
     "maxConcurrentJobs": 2,
-    "inferenceLocation": "auto"
+    "inferenceLocation": "auto",
+    "promptStyle": "trained"
   },
   "steps": {
     "boundaries": {

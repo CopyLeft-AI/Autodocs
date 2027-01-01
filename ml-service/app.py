@@ -19,6 +19,7 @@ from pathlib import Path
 from uuid import UUID
 
 import httpx
+from lxml import etree
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
@@ -196,7 +197,11 @@ async def process_recording(body: RecordingRequest):
     options = body.options.model_dump(exclude_none=True) if body.options else None
     boundary_step, annotate_step = apply_options(service_config.load_config(), options)
     async with httpx.AsyncClient() as client:
-        new_event_timestamps = await model0.find_new_event_timestamps(flat_xml, client, step=boundary_step)
+        readable_xml = (
+            parser0.cast_to_xml(body.content, strip_controls=True)
+            if boundary_step.prompt_style == "conversation" else flat_xml
+        )
+        new_event_timestamps = await model0.find_new_event_timestamps(readable_xml, client, step=boundary_step)
         logger.info("model0: %d new-event boundaries", len(new_event_timestamps))
 
         event_xml = restructure.restructure_xml_to_events(flat_xml, new_event_timestamps)
@@ -207,6 +212,10 @@ async def process_recording(body: RecordingRequest):
 
         try:
             events = model1.load_events(event_xml_path)
+            if readable_xml is not flat_xml:
+                readable = restructure.restructure_xml_to_events(readable_xml, new_event_timestamps)
+                for event, clean in zip(events, model1.events_of(etree.fromstring(readable.encode())), strict=True):
+                    event.prompt_xml = clean.xml
             preds = await model1.annotate_events(events, client, step=annotate_step)
         finally:
             Path(event_xml_path).unlink(missing_ok=True)
