@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Make thinking a per-job choice and keep jobs deletable
 - Inspect model thinking and output
 - Disable reasoning for llama.cpp boundary classification
 - Unify llama.cpp chat API for both models

@@ -3,11 +3,11 @@
 import asyncio
 import json
 import unittest
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
 
+from config import StepConfig
 from inference_retry import (
     inference_attempt,
     run_inference,
@@ -21,7 +21,7 @@ from llamacpp_chat import chat_completion
 
 
 def step(retries=0):
-    return SimpleNamespace(
+    return StepConfig(
         step="boundaries",
         backend="llamacpp",
         model="synthetic-model",

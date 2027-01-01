@@ -26,6 +26,8 @@ CHAT_BACKENDS = ("openai", "cloudtemple")
 STEP_IDS = ("boundaries", "annotate")
 REASONING_EFFORTS = ("low", "medium", "high")
 LOCATIONS = ("auto", "local", "remote")
+# Most thinking tokens one llama.cpp request may use, on top of max_tokens.
+THINKING_BUDGETS = {"boundaries": 2000, "annotate": 5000}
 
 DEFAULT_URLS = {
     "ollama": "http://127.0.0.1:11434",
@@ -61,6 +63,18 @@ class StepConfig:
     @property
     def is_chat(self) -> bool:
         return self.backend in CHAT_BACKENDS
+
+    @property
+    def thinking_budget(self) -> int:
+        """Thinking tokens allowed per request; 0 when thinking is off."""
+        if not self.allow_thinking or self.backend != "llamacpp":
+            return 0
+        return THINKING_BUDGETS[self.step]
+
+    @property
+    def output_tokens(self) -> int:
+        """Room one response needs: thinking plus the answer itself."""
+        return self.max_tokens + self.thinking_budget
 
 
 @dataclass(frozen=True)

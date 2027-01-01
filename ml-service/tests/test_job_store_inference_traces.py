@@ -103,7 +103,7 @@ class JobStoreTraceTests(unittest.IsolatedAsyncioTestCase):
             original["reasoning_text"],
         )
 
-    async def test_failed_job_cannot_delete_pending_traces(self):
+    async def test_deleting_a_failed_job_erases_its_traces(self):
         await self.store.write_inference_trace(
             self.job,
             trace_record(
@@ -117,26 +117,16 @@ class JobStoreTraceTests(unittest.IsolatedAsyncioTestCase):
             self.job, "Synthetic job failure"
         )
 
-        with self.assertRaisesRegex(
-            ValueError,
-            "untransferred inference traces",
-        ):
-            await self.store.delete_inactive(self.job)
-
-        restarted = JobStore(str(self.root))
-
-        self.assertTrue(
-            await restarted.has_pending_inference_traces(
-                self.job
-            )
-        )
         self.assertEqual(len(self.stored_traces()), 1)
-        self.assertEqual(
-            (await restarted.status(self.job))["status"],
-            "failed",
-        )
+        await self.store.delete_inactive(self.job)
 
-    async def test_cancelled_job_cannot_delete_pending_traces(self):
+        self.assertFalse(
+            (self.root / "_inference_traces" / self.job).exists()
+        )
+        with self.assertRaises(KeyError):
+            await JobStore(str(self.root)).status(self.job)
+
+    async def test_deleting_a_cancelled_job_erases_its_traces(self):
         await self.store.cancel(self.job)
 
         await self.store.write_inference_trace(
@@ -148,10 +138,28 @@ class JobStoreTraceTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-        with self.assertRaisesRegex(
-            ValueError,
-            "untransferred inference traces",
-        ):
+        await self.store.delete_inactive(self.job)
+
+        self.assertFalse(
+            (self.root / "_inference_traces" / self.job).exists()
+        )
+
+    async def test_deleting_one_job_keeps_the_traces_of_another(self):
+        other = str(uuid4())
+        await self.store.create(other, "Other", "Other input")
+        await self.store.write_inference_trace(self.job, trace_record())
+        await self.store.write_inference_trace(other, trace_record())
+
+        await self.store.failed(self.job, "Synthetic job failure")
+        await self.store.delete_inactive(self.job)
+
+        self.assertTrue(await self.store.has_pending_inference_traces(other))
+
+    async def test_running_job_keeps_its_traces(self):
+        await self.store.write_inference_trace(self.job, trace_record())
+        await self.store.running(self.job)
+
+        with self.assertRaisesRegex(ValueError, "Only failed or cancelled"):
             await self.store.delete_inactive(self.job)
 
         self.assertEqual(len(self.stored_traces()), 1)

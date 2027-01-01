@@ -168,7 +168,7 @@ class TraceExportRecoveryTests(unittest.IsolatedAsyncioTestCase):
             ]
         )
 
-    async def test_restart_after_cancel_but_before_cleanup_is_blocked(
+    async def test_restart_after_cancel_but_before_cleanup_can_be_deleted(
         self,
     ):
         # JobStore.cancel() persists the cancellation first.
@@ -186,11 +186,10 @@ class TraceExportRecoveryTests(unittest.IsolatedAsyncioTestCase):
                 self.job
             )
 
-        with self.assertRaisesRegex(
-            ValueError,
-            "before trace export is finalized",
-        ):
-            await restarted.delete_inactive(self.job)
+        await restarted.delete_inactive(self.job)
+
+        with self.assertRaises(KeyError):
+            await restarted.status(self.job)
 
     async def test_network_retry_then_success_finalizes(self):
         self.assertTrue(await self.store.running(self.job))

@@ -1,13 +1,13 @@
 import asyncio
 import json
-from types import SimpleNamespace
 
 import httpx
 
+from config import StepConfig
 from llamacpp_chat import chat_completion
 
 
-def test_model0_disables_reasoning_without_changing_model1():
+def test_both_models_ask_for_no_reasoning_by_default():
     captured = []
 
     def handler(request):
@@ -38,7 +38,8 @@ def test_model0_disables_reasoning_without_changing_model1():
             },
         )
 
-    step = SimpleNamespace(
+    step = StepConfig(
+        step="boundaries",
         backend="llamacpp",
         base_url="http://127.0.0.1:18080",
         model="synthetic-test-model",
@@ -78,8 +79,8 @@ def test_model0_disables_reasoning_without_changing_model1():
     assert model0["top_p"] == 1.0
 
     assert model1["stream"] is True
-    assert "reasoning_effort" not in model1
-    assert "chat_template_kwargs" not in model1
+    assert model1["reasoning_effort"] == "none"
+    assert model1["chat_template_kwargs"] == {"enable_thinking": False}
     assert model1["repeat_penalty"] == 1.2
 
     assert model0["messages"][0]["role"] == "user"
