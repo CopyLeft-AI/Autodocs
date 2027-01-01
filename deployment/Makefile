@@ -2,6 +2,9 @@ SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
+ifneq ($(wildcard ../src/api/server.ts),)
+include studio.mk
+else
 
 ROOT := $(abspath $(CURDIR)/..)
 SCRIPTS := $(CURDIR)/scripts
@@ -111,3 +114,5 @@ disk-report:
 # Ausschließlich lesende APT- und Laufzeitprüfung.
 prepare-host-plan:
 	@"$(SCRIPTS)/prepare-host-plan.sh"
+
+endif
