@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Legacy deployment · authorize PR13 deployment branch
 - Legacy deployment · retry npm downloads on network timeouts
 - Legacy deployment · move deployment state and build cache to home filesystem
 - Legacy deployment · restrict preflight to DEV deployment branch
