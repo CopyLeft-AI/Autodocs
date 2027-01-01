@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- The size of the terminal window, for the models and on the timeline
 - Each event and each goal says whether it worked
 - A hidden password is one input, and no model sees it
 - The inference log tells each thing once, and the estimate knows slow labels
