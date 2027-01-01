@@ -226,7 +226,8 @@ Model 1 also reads the input line before and after it.
 
 When all leaves have a label, Model 1 gets the list of them and says which are
 errors of the person, and which repair them (`marks.py`, the rules are in
-`conversation_marks.txt`). It could not know this before: when it reads `ip an`,
+`conversation_marks.txt`). It is asked once more about a deletion that
+its answer passed over. It could not know this before: when it reads `ip an`,
 the Backspace is still to come. In a result this is one line
 `{"idx", "marks": [[4, "error"], [5, "repair"]]}` with the `idx` of the events.
 

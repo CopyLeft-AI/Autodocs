@@ -31,10 +31,17 @@ def entered(*parts, before=PROMPT):
     ([*keys("lx"), ("i", "\x1b[D"), ("o", "\b"), ("i", "s"), ("o", "\x1b[1@s"), ("i", "\x1b[3~"), ("o", "\x1b[1P")], "ls"),
     ([*keys("cat no"), ("i", "\t"), ("o", "tes.txt ")], "cat notes.txt"),
     # Tab lists the choices and draws the line again; a sequence can arrive in two pieces.
-    ([*keys("cat "), ("i", "\t"), ("o", "\x07"), ("i", "\t"), ("o", "\r\na  b\r\n" + PROMPT + "cat \x1b"), ("o", "[Kb"), ("i", "b")], "cat b"),
+    ([*keys("cat "), ("i", "\t"), ("o", "\x07"), ("i", "\t"), ("o", "\r\na  b\r\n" + PROMPT.replace("\x1b[?2004h", "") + "cat \x1b"), ("o", "[Kb"), ("i", "b")], "cat b"),
 ])
 def test_the_line_is_read_as_the_terminal_showed_it(parts, line):
     assert entered(*parts, *ENTER)[0] == [line]
+
+
+def test_a_command_found_with_ctrl_r_is_read_after_a_status_bar():
+    before = "done\r\n\x1b7\x1b[0;24r\x1b8\x1b[1A\x1b[J" + PROMPT
+    found = [("i", "\x12"), ("o", "\r(reverse-i-search)`': \x1b[K"), ("i", "d"), ("o", "\b\b\bd': \x1b[7md\x1b[27mpkg -l" + "\b" * 7),
+             ("i", "\r"), ("o", "\r\x1b[7P" + PROMPT.replace("\x1b[?2004h", "") + "d\b\r\n")]
+    assert entered(*found, before=before)[0] == ["dpkg -l"]
 
 
 @pytest.mark.parametrize("parts, before", [
@@ -47,6 +54,11 @@ def test_the_line_is_read_as_the_terminal_showed_it(parts, line):
 def test_an_uncertain_line_is_never_guessed(parts, before):
     lines, xml = entered(*parts, *ENTER, before=before)
     assert lines == [] and "s3" not in xml
+
+
+def test_keys_for_a_pager_do_not_hide_the_next_command():
+    parts = [("i", "q"), ("o", "\r\x1b[K\x1b[?1l\x1b>"), ("o", PROMPT), *keys("ls"), *ENTER]
+    assert entered(*parts, before="a\r\nlines 1-23")[0] == ["ls"]
 
 
 def test_a_line_belongs_to_its_own_enter():

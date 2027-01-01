@@ -224,6 +224,20 @@ def screen_before(events: Sequence[Event], idx: int) -> str:
     return "\n".join(shorten(row, 120) for row in shown[-3:])
 
 
+def last_input(events: Sequence[Event], idx: int) -> str:
+    """What the person did directly before this output, as far as the terminal showed it."""
+    if idx == 0 or "<user_input" in (events[idx].prompt_xml or events[idx].xml):
+        return ""
+    before = events[idx - 1].prompt_xml or events[idx - 1].xml
+    if "<user_input" not in before:
+        return ""
+    if finishes_input(before):
+        # A password is not shown, so it is not repeated here either.
+        line = entered_line(before)
+        return f"{line}[Enter]" if line else ""
+    return shorten("".join(line.text for line in event_lines(before) if line.person), TYPED_CHARS)
+
+
 def make_flush_package(events: List[Event], upto_idx: int, K: int = 1, neighbor_budget_tokens: int = 0) -> Dict:
     """Targets plus a sliding window of earlier annotations.
 
@@ -253,6 +267,7 @@ def make_flush_package(events: List[Event], upto_idx: int, K: int = 1, neighbor_
         "stillOpen": still_open(events, target_idxs[0]),
         "program": events[target_idxs[0]].program if target_events else None,
         "screenBefore": screen_before(events, target_idxs[0]) if target_events and events[target_idxs[0]].prompt_xml else "",
+        "lastInput": last_input(events, target_idxs[0]) if target_events and events[target_idxs[0]].prompt_xml else "",
         "inputBefore": input_before(events, target_idxs[0]) if target_events else "",
     }
 
@@ -296,6 +311,8 @@ def build_inputs(pkg: dict, depth_in_words: bool = False) -> str:
         depth += f"\n  <program>{pkg['program']}</program>"
     if depth_in_words and pkg.get("screenBefore"):
         depth += f"\n  <screen_before>{html.escape(pkg['screenBefore'], quote=False)}</screen_before>"
+    if depth_in_words and pkg.get("lastInput"):
+        depth += f"\n  <last_input>{html.escape(pkg['lastInput'], quote=False)}</last_input>"
     typed = typed_text(pkg["target_events"][0]) if depth_in_words else None
     # With keys such as Up or Tab only the terminal knows the line.
     entered = entered_line(pkg["target_events"][0]) if depth_in_words else None
