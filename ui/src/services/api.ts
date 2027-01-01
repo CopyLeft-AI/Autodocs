@@ -16,7 +16,7 @@ export type Document=DocumentVersion
 /** Retry transient reads once. Writes are never blindly replayed. */
 async function call<T>(path:string,method='GET',data?:unknown,retry=true):Promise<T>{
     try{
-        const res=await fetch('/api'+path,{method,signal:AbortSignal.timeout(60000),
+        const res=await fetch('/api'+path,{method,signal:AbortSignal.timeout(path==='/settings/try'?730000:path==='/settings/ssh'?310000:60000),
             headers:data instanceof Blob?{'Content-Type':data.type}:data?{'Content-Type':'application/json'}:{},
             body:data instanceof Blob?data:data?JSON.stringify(data):undefined})
         if(!res.ok){
@@ -88,6 +88,7 @@ export const api={
     settings:()=>call<Settings>('/settings'),
     configure:(v:Settings)=>call<Settings>('/settings','PUT',v),
     restoreSettings:()=>call<Settings>('/settings/restore','POST',{}),
+    trySsh:(stage:string,profile?:string)=>call<{message:string}>('/settings/ssh','POST',{stage,profile}),
     sample:(stage:string,profile?:string)=>call<{model:string;answer:string}>('/settings/try','POST',{stage,profile}),
     directory:()=>call<Directory>('/admin'),
     team:(v:Team)=>call('/admin/groups','PUT',v),

@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- SSH inference with Ollama or llama.cpp, encrypted connection settings and separate connection and model tests
 - Vue and PrimeVue recording library, timeline editor, interviews, comparisons and guide publishing
 - Rust terminal recorder, live invitations, file capture, hints and playback
 - Per-stage inference settings, ordered model history, job controls and usage diagnostics
@@ -14,6 +15,7 @@ All notable changes to this project are documented here, following
 - [PostgreSQL storage and automatic account, recording and annotation import](documentation/migration.md)
 
 ### Fixed
+- Inference source selection, endpoint defaults, request URL preview and credential clearing
 - Linux terminal recording under directories with traversal permission only
 
 ## Previous implementation before the rewrite

@@ -7,7 +7,8 @@ const array=(items:object=str)=>({type:'array',items})
 const object=(properties:object)=>({type:'object',properties})
 const credentials={type:'string',writeOnly:true,format:'password'}
 const revision={type:'integer',minimum:1}
-const model=object({provider:{type:'string',enum:['rules','ollama','llamacpp','cloudtemple','openai','legacy']},
+const model=object({provider:{type:'string',enum:['rules','ollama','llamacpp','cloudtemple','openai','legacy','ssh']},
+    ssh:object({host:str,port:num,user:str,auth:{type:'string',enum:['agent','password','key']},secret:credentials,engine:{type:'string',enum:['ollama','llamacpp']},gguf:str}),
     model:str,url:str,key:credentials,revision:str,alternatives:array(),context:num,output:num,thinking:num,threads:num,local:yes,
     temperature:num,attempts:num,timeout:num,effort:str,raw:yes,inputPrice:num,outputPrice:num})
 const configuration={boundaries:model,annotate:model,profiles:array(object({id:str,name:str,stage:str,model})),localRequests:num,requests:num,concurrency:num,
@@ -33,7 +34,7 @@ const forms:Record<string,Record<string,unknown>>={
     questions:{text:str,at:num,options:array(),answer:str,clip:str,deferred:yes,revision},link:{revoke:yes,revision},
     excerpt:{text:str},excerpts:clip,preview:clip,answer:{name:str,answer:str},pointer:{play:yes,at:num,note:str},
     providers:{id:str,name:str,issuer:str,clientId:str,secret:credentials,enabled:yes,trustEmail:yes,domains:array(),allowNew:yes,linkExisting:yes},
-    legacy,'terminal-sessions':legacy,config:configuration,settings:configuration,try:{stage:str,profile:str},
+    legacy,'terminal-sessions':legacy,config:configuration,settings:configuration,try:{stage:str,profile:str},ssh:{stage:str,profile:str},
     mcp:{id:num,jsonrpc:{type:'string',example:'2.0'},method:{type:'string',example:'tools/list'},params:object({name:str,arguments:{type:'object'}})},
     attempts:{revision,environment:str,step:num,note:str,verdict:str,recording:str,observation:str},publish:{revision},
     trials:{session:str,left:str,right:str},votes:{at:num,winner:str,reason:str,seconds:num},experiments:{name:str,synthetic:yes},

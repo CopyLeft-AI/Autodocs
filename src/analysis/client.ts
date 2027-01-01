@@ -1,3 +1,4 @@
+import {request_url} from '../../shared-types/endpoints'
 import type {Model,Stage,RunOptions} from '../../shared-types/models'
 import {object,parseJson} from '../domain/cast'
 
@@ -23,12 +24,31 @@ function delta(result:ResponseText,raw:unknown,ollama:boolean){
         result.usage.completion_tokens=Number(row.eval_count??0)
     }
 }
+const note_schema={
+    type:'object',additionalProperties:false,
+    properties:{
+        summary:{type:'string',minLength:1},tool:{type:'string'},depth:{type:'integer',minimum:0},
+        result:{type:'string',enum:['success','failure','partial','unknown']},
+        mistake:{type:'boolean'},reason:{type:'string'},consequence:{type:'string'}
+    },
+    required:['summary','tool','depth','result','mistake','reason','consequence']
+}
 /** Handle complete responses and arbitrarily fragmented chat and Ollama streams. */
-export async function infer(m:Model,stage:Stage,prompt:string,opt:RunOptions,signal:AbortSignal,live:(text:string)=>void):Promise<ResponseText>{
+export async function infer(m:Model,stage:Stage,prompt:string,opt:RunOptions,signal:AbortSignal,live:(text:string)=>void,structured=false):Promise<ResponseText>{
+    if(m.provider==='ssh'){
+        const {connection}=await import('../auth/inference-vault')
+        const {with_ssh}=await import('./ssh')
+        const remote=connection(m)
+        const deadline=AbortSignal.any([signal,AbortSignal.timeout((600+m.timeout)*1000)])
+        return with_ssh(remote,m.model,deadline,url=>infer(
+            {...m,provider:remote.engine,url,key:undefined,ssh:undefined,raw:false},stage,prompt,opt,deadline,live,true))
+    }
     const stream=stage==='annotate'
     const ollama=m.provider==='ollama',thinking=opt.allowThinking&&m.thinking>0
     const limit=m.output+(thinking?m.thinking:0)
-    const request={model:m.model,messages:[{role:'user',content:prompt}],stream}
+    const schema=stream?note_schema:{type:'string',enum:['NEW','CURRENT']}
+    const format=ollama?{format:schema}:{response_format:{type:'json_schema',json_schema:{name:'analysis',strict:true,schema}}}
+    const request={model:m.model,messages:[{role:'user',content:prompt}],stream,...(structured?format:{})}
     const raw=m.raw&&stage==='boundaries'&&(ollama||m.provider==='llamacpp')
     const common=raw?{model:m.model,prompt,stream:false}:request
     const payload=ollama?{...common,...(raw?{raw:true}:{}),think:thinking?m.effort:false,options:{temperature:m.temperature,num_predict:limit,num_ctx:m.context,num_thread:m.threads}}:{
@@ -36,11 +56,7 @@ export async function infer(m:Model,stage:Stage,prompt:string,opt:RunOptions,sig
         ...(m.provider==='llamacpp'?{chat_template_kwargs:{enable_thinking:thinking},...(thinking?{reasoning_budget_tokens:m.thinking,thinking_budget_tokens:m.thinking}:{reasoning_effort:'none'})}:{}),
         ...(stream&&m.provider==='llamacpp'?{stream_options:{include_usage:true}}:{})
     }
-    const url=new URL(m.url)
-    url.pathname=url.pathname.replace(/\/$/,'')
-    if(url.pathname==='/')url.pathname=ollama?(raw?'/api/generate':'/api/chat'):raw?'/completions':m.provider==='llamacpp'?'/chat/completions':'/v1/chat/completions'
-    else if(url.pathname.endsWith('/v1'))url.pathname+=raw?'/completions':'/chat/completions'
-    else if(raw)url.pathname=url.pathname.replace(/\/chat\/completions$/,'/completions').replace(/\/api\/chat$/,'/api/generate')
+    const url=request_url(m,stage)
     const res=await fetch(url,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',...(m.key?{Authorization:'Bearer '+m.key}:{})},body:JSON.stringify(payload),signal:AbortSignal.any([signal,AbortSignal.timeout(m.timeout*1000)])})
     if(!res.ok){
         const reason=(await res.text()).slice(0,500).replaceAll(m.key||'\0','[private]')
@@ -74,6 +90,7 @@ export async function infer(m:Model,stage:Stage,prompt:string,opt:RunOptions,sig
     result.answer=result.answer.replace(/<think>([\s\S]*?)(?:<\/think>|$)/gi,(_,text:string)=>{result.reasoning+=text;return ''}).trim()
     if(!thinking)result.reasoning=''
     if(!result.answer.trim())throw new ProviderError('Empty answer. Check output and thinking limits.')
+    if(structured&&!stream&&/^"(NEW|CURRENT)"$/.test(result.answer))result.answer=result.answer.slice(1,-1)
     if(result.finish==='length')throw new ProviderError('Response was truncated. Increase output limit.',false)
     return result
 }

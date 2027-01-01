@@ -1,9 +1,11 @@
+import {endpoints as defaults_by_source,loopback} from '../shared-types/endpoints'
 import fs from 'node:fs'
 import path from 'node:path'
 import {z} from 'zod'
 import type {Settings,Model,Stage} from '../shared-types/models'
 import {providers} from '../shared-types/models'
-import {home} from './store'
+import {home,db} from './store'
+import {hydrate,models,save_connection,prune_connections,ssh_schema} from './auth/inference-vault'
 import {requireThat,uuid} from './domain/errors'
 
 export const port=Number(process.env.PORT??4178)
@@ -12,6 +14,7 @@ export const configPath=path.resolve(process.env.AUTODOCS_CONFIG_FILE||path.join
 const previousPath=path.join(home,'previous-settings.json')
 const positive=(n:number)=>z.number().int().min(1).max(n)
 const model=z.object({
+    ssh:ssh_schema.optional(),
     revision:z.string().max(512).optional(), raw:z.boolean().default(false),
     inputPrice:z.number().min(0).optional(),outputPrice:z.number().min(0).optional(),
     provider:z.enum(providers), url:z.string().url(),model:z.string().min(1).max(256),
@@ -26,7 +29,7 @@ const schema=z.object({
     boundaries:model,annotate:model,concurrency:positive(32),requests:positive(64),maxRetries:z.number().int().min(0).max(12),
     sharedPrefix:z.boolean(),terms:z.array(z.string().min(1).max(256)).max(200),allowCloud:z.boolean(),keepTraces:z.boolean(),allowOriginal:z.boolean()
 })
-const defaults=(name:string,output:number,thinking:number):Model=>({provider:'rules',model:name,url:'http://127.0.0.1:8080/v1/chat/completions',alternatives:[],context:8192,output,thinking,temperature:0,threads:4,timeout:120,attempts:3,local:true,effort:'low'})
+const defaults=(name:string,output:number,thinking:number):Model=>({provider:'rules',model:name,url:defaults_by_source.rules,alternatives:[],context:8192,output,thinking,temperature:0,threads:4,timeout:120,attempts:3,local:true,effort:'low'})
 const old_model=z.object({
     backend:z.enum(providers).optional(),model:z.string().optional(),baseUrl:z.string().optional(),
     apiKey:z.string().optional(),maxTokens:z.number().optional(),timeoutSeconds:z.number().optional(),
@@ -45,14 +48,15 @@ function environment_model(boundary:boolean,stored?:z.infer<typeof old_model>):M
     const preset=defaults(model,boundary?32:Number(env.MAX_NEW_TOKENS||2000),boundary?500:800)
     const remote=provider==='openai'||provider==='cloudtemple'
     const endpoints={
-        rules:preset.url,legacy:env.AUTODOCS_LEGACY_URL||'http://127.0.0.1:8000/',
-        llamacpp:env.LLAMACPP_BASE_URL||'http://127.0.0.1:8080',ollama:env.OLLAMA_URL||'http://127.0.0.1:11434',
-        cloudtemple:env.CLOUDTEMPLE_BASE_URL||'https://api.ai.cloud-temple.com/v1',
-        openai:env.OPENAI_BASE_URL||'https://api.openai.com/v1'
+        ssh:defaults_by_source.ssh,
+        rules:preset.url,legacy:env.AUTODOCS_LEGACY_URL||defaults_by_source.legacy,
+        llamacpp:env.LLAMACPP_BASE_URL||defaults_by_source.llamacpp,ollama:env.OLLAMA_URL||defaults_by_source.ollama,
+        cloudtemple:env.CLOUDTEMPLE_BASE_URL||defaults_by_source.cloudtemple,
+        openai:env.OPENAI_BASE_URL||defaults_by_source.openai
     }
     const url=stored?.baseUrl||endpoints[provider]
     const key=stored?.apiKey||(provider==='cloudtemple'?env.CLOUDTEMPLE_API_KEY:provider==='openai'?env.OPENAI_API_KEY:undefined)
-    return {...preset,provider,model,url,key,raw:boundary&&['ollama','llamacpp'].includes(provider),
+    return {...preset,provider,model,url,key,raw:boundary&&['ollama','llamacpp'].includes(provider)&&!/^qwen/i.test(model),
         local:!remote||['127.0.0.1','localhost','[::1]'].includes(new URL(url).hostname),
         context:stored?.contextSize??Number(env.AUTODOCS_CONTEXT_TOKENS||8192),output:stored?.maxTokens??preset.output,
         threads:stored?.numThread??Number(env.OLLAMA_NUM_THREAD||4),temperature:stored?.temperature??0,
@@ -73,7 +77,7 @@ export function settings():Settings{
 /** Settings file translation is independent of non-overridable deployment policy. */
 function read_config():Settings{
     const file=fs.existsSync(configPath)?JSON.parse(fs.readFileSync(configPath,'utf8')):undefined
-    if(file?.boundaries||file?.annotate)return schema.parse(file)
+    if(file?.boundaries||file?.annotate)return hydrate(schema.parse(file))
     const old=old_file.parse(file??{})
     const boundaries=environment_model(true,old.steps?.boundaries)
     const annotate=environment_model(false,old.steps?.annotate)
@@ -84,7 +88,8 @@ function read_config():Settings{
         maxRetries:3,sharedPrefix:false,terms:[],allowCloud:false,keepTraces:false,allowOriginal:true})
 }
 export function local(m:Model):boolean{
-    return m.provider==='rules'||(m.local&&['localhost','127.0.0.1','[::1]'].includes(new URL(m.url).hostname))
+    if(m.provider==='ssh')return false
+    return m.provider==='rules'||(m.local&&loopback(new URL(m.url)))
 }
 /** Resolve a saved profile by stage and stable ID. A removed provider must never fall back silently. */
 export function selected(cfg:Settings,stage:Stage,id?:string):Model{
@@ -100,6 +105,8 @@ export function visible(c:Settings,operator=false):Settings{
         m.local=local(m)
         m.hasKey=!!m.key
         delete m.key
+        if(m.ssh)delete m.ssh.secret
+        if(!operator)delete m.ssh
         if(!operator)m.url=''
     }
     if(!operator)v.terms=[]
@@ -110,25 +117,37 @@ export function configure(input:unknown):Settings{
     if(process.env.AUTODOCS_STRICT==='1')requireThat(!c.allowOriginal&&!c.keepTraces&&!c.allowCloud,'Strict deployment policy prohibits originals, inference traces and remote calls.',403)
     requireThat(new Set(c.profiles.map(p=>p.id)).size===c.profiles.length,'Profile IDs must be unique')
     function validate(m:Model,old?:Model):void{
+        requireThat(m.context>m.output+256,'Increase context or reduce the response limit')
+        if(m.provider==='ssh'){
+            requireThat(m.ssh,'Missing SSH configuration')
+            return
+        }
+        delete m.ssh
         const url=new URL(m.url)
         requireThat(!url.username&&!url.password&&!url.search&&!url.hash,'Use a provider URL without credentials or query parameters')
         m.local=local(m)
-        requireThat(url.protocol==='https:'||(url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)),'Remote providers require HTTPS')
-        requireThat(m.context>m.output+256,'Increase context or reduce the response limit')
+        requireThat(url.protocol==='https:'||(url.protocol==='http:'&&loopback(url)),'Remote providers require HTTPS')
         if(m.key===undefined&&old&&m.url===old.url&&m.provider===old.provider)m.key=old.key
     }
     for(const stage of ['boundaries','annotate'] as const)validate(c[stage],previous[stage])
     for(const item of c.profiles)validate(item.model,previous.profiles?.find(p=>p.id===item.id&&p.stage===item.stage)?.model)
     const tmp=configPath+'.'+uuid()
     const history=previousPath+'.'+uuid()
-    fs.writeFileSync(history,JSON.stringify(visible(previous,true),null,2),{mode:0o600,flag:'wx'})
+    db.transaction(()=>{
+        for(const stage of ['boundaries','annotate'] as const)if(c[stage].provider==='ssh')save_connection(c[stage],previous[stage])
+        for(const item of c.profiles)if(item.model.provider==='ssh')save_connection(item.model,previous.profiles?.find(p=>p.id===item.id&&p.stage===item.stage)?.model)
+    })()
+    const snapshot=visible(previous,true)
+    for(const entry of models(snapshot))delete entry.ssh
+    fs.writeFileSync(history,JSON.stringify(snapshot,null,2),{mode:0o600,flag:'wx'})
     fs.renameSync(history,previousPath)
     fs.writeFileSync(tmp,JSON.stringify(c,null,2),{mode:0o600,flag:'wx'})
     fs.renameSync(tmp,configPath)
-    return visible(c,true)
+    prune_connections(c,previous)
+    return visible(hydrate(c),true)
 }
 /** Roll back non-secret settings. Credentials stay bound to the same endpoint. */
 export function undo_settings():Settings{
     requireThat(fs.existsSync(previousPath),'No previous settings available',409)
-    return configure(JSON.parse(fs.readFileSync(previousPath,'utf8')))
+    return configure(hydrate(schema.parse(JSON.parse(fs.readFileSync(previousPath,'utf8')))))
 }

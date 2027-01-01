@@ -23,8 +23,8 @@
     <div class="between"><h2>How recordings are interpreted</h2><strong role="status">{{ws.user?.configure?status:'Read only'}}</strong></div>
     <p>Each model uses its previous answers in order. Separate recordings can run in parallel. Descriptions begin as soon as the first event closes.</p>
     <div class="grid">
-        <ModelSettings title="Model 0 · Event boundaries" v-model="config.boundaries" :disabled="!ws.user?.configure"/>
-        <ModelSettings title="Model 1 · Descriptions" v-model="config.annotate" :disabled="!ws.user?.configure"/>
+        <ModelSettings :saved="status==='Saved'" @save="save" title="Model 0 · Event boundaries" v-model="config.boundaries" :disabled="!ws.user?.configure"/>
+        <ModelSettings :saved="status==='Saved'" @save="save" title="Model 1 · Descriptions" v-model="config.annotate" :disabled="!ws.user?.configure"/>
     </div>
     <div class="between">
         <h3>Additional providers</h3>
@@ -39,7 +39,7 @@
             <summary>{{p.name}} · {{p.model.provider}}</summary>
             <div class="stack">
                 <label>Name for the analysis dialog<InputText v-model="p.name" :disabled="!ws.user?.configure" maxlength="80"/></label>
-                <ModelSettings :title="p.stage==='boundaries'?'Model 0 · Event boundaries':'Model 1 · Descriptions'" v-model="p.model" :disabled="!ws.user?.configure"/>
+                <ModelSettings :profile="p.id" :saved="status==='Saved'" @save="save" :title="p.stage==='boundaries'?'Model 0 · Event boundaries':'Model 1 · Descriptions'" v-model="p.model" :disabled="!ws.user?.configure"/>
                 <div v-if="ws.user?.configure" class="actions">
                     <Button v-if="!['legacy','rules'].includes(p.model.provider)" label="Try with the example pwd command" @click="tryModel(p.stage,p.id)" :disabled="status!=='Saved'"/>
                     <Button class="danger" label="Remove provider" @click="remove_profile(p)"/>
@@ -67,8 +67,8 @@
         </div>
         <small>Test a saved endpoint with the example command “pwd”. A remote provider may bill for this request. No recording is sent.</small>
         <div class="actions">
-            <Button label="Try boundaries" :disabled="status!=='Saved'" @click="tryModel('boundaries')"/>
-            <Button label="Try descriptions" :disabled="status!=='Saved'" @click="tryModel('annotate')"/>
+            <Button label="Try boundaries" :disabled="status!=='Saved'||['rules','legacy'].includes(config.boundaries.provider)" @click="tryModel('boundaries')"/>
+            <Button label="Try descriptions" :disabled="status!=='Saved'||['rules','legacy'].includes(config.annotate.provider)" @click="tryModel('annotate')"/>
         </div>
         <pre v-if="sample">{{sample}}</pre>
     </div>
@@ -99,7 +99,8 @@
 </template>
 <script setup lang="ts">
 import {ref,onMounted,onUnmounted,computed} from 'vue'
-import {useRouter} from 'vue-router'
+import {useRoute,useRouter} from 'vue-router'
+import {valid_endpoint} from '../../../shared-types/endpoints'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import {api,type Directory,type Team} from '../services/api'
@@ -113,7 +114,12 @@ import SignInSettings from '../components/SignInSettings.vue'
 import Devices from '../components/Devices.vue'
 const router=useRouter(),ws=useWorkspace(),tabs=computed(()=>ws.user?.admin?['Account','Analysis','People','Single sign-on']:['Account','Analysis'])
 const name=ref(ws.user!.name),email=ref(ws.user!.email),password=ref(''),current=ref(''),theme=ref('system')
-const tab=ref('Account'),directory=ref<Directory>(),config=ref<Settings>(),terms=ref(''),status=ref('Saved')
+const route=useRoute()
+const tab=computed({
+    get:()=>tabs.value.find(name=>name.toLowerCase()===route.query.tab)??'Account',
+    set:(value:string)=>{void router.replace({query:{...route.query,tab:value.toLowerCase()}})}
+})
+const directory=ref<Directory>(),config=ref<Settings>(),terms=ref(''),status=ref('Saved')
 const empty=():Team=>({name:'',members:[],admin:false,configure:false,remote:''})
 const team=ref<Team>(empty())
 const sample=ref('')
@@ -128,6 +134,7 @@ function add_profile(stage:Stage):void{
     const list=config.value.profiles??=[]
     const model:Model=JSON.parse(JSON.stringify(config.value[stage]))
     delete model.key
+    if(model.ssh){delete model.ssh.secret;model.ssh.hasSecret=false}
     model.hasKey=false
     const name=stage==='boundaries'?'Boundaries':'Explanations'
     list.push({id:crypto.randomUUID(),stage,name:name+' '+(list.length+1),model})
@@ -156,29 +163,42 @@ async function profile(){
  password.value=current.value='';notify('Profile saved')
 }
 let timer=0,sequence=0,chain=Promise.resolve()
-function schedule(){clearTimeout(timer);status.value='Unsaved';timer=window.setTimeout(save,600)}
+function schedule(){clearTimeout(timer);sample.value='';status.value='Unsaved';timer=window.setTimeout(save,600)}
 function change(e:Event){if((e.target as HTMLInputElement).matches('select,input[type="checkbox"]'))void save();else schedule()}
 function save(){
     if(!config.value||!ws.user?.configure)return
     clearTimeout(timer)
     const n=++sequence
+    sample.value=''
+    const models=[config.value.boundaries,config.value.annotate,...(config.value.profiles??[]).map(p=>p.model)]
+    if(models.some(m=>m.provider!=='ssh'&&!valid_endpoint(m.url))){
+        status.value='Not saved · Check endpoint URL'
+        return
+    }
     config.value.terms=terms.value.split('\n').filter(Boolean)
     const payload:Settings=JSON.parse(JSON.stringify(config.value))
     status.value='Saving…'
     chain=chain.then(async()=>{
         const updated=await api.configure(payload)
         if(n===sequence&&status.value==='Saving…'){
-            for(const k of ['boundaries','annotate'] as const){delete config.value![k].key;config.value![k].hasKey=updated[k].hasKey;config.value![k].local=updated[k].local}
+            function sync(model:Model,next:Model){
+                delete model.key
+                model.hasKey=next.hasKey
+                model.local=next.local
+                if(model.ssh){
+                    delete model.ssh.secret
+                    model.ssh.hasSecret=next.ssh?.hasSecret
+                }
+            }
+            for(const k of ['boundaries','annotate'] as const)sync(config.value![k],updated[k])
             for(const profile of config.value!.profiles??[]){
                 const next=updated.profiles?.find(v=>v.id===profile.id)
                 if(!next)continue
-                delete profile.model.key
-                profile.model.hasKey=next.model.hasKey
-                profile.model.local=next.model.local
+                sync(profile.model,next.model)
             }
             status.value='Saved'
         }
-    }).catch(e=>{status.value='Not saved';notify(e)})
+    }).catch(e=>{if(n===sequence){status.value='Not saved';notify(e)}})
     return chain
 }
 function select(t:Team){team.value={...t,admin:!!t.admin,configure:!!t.configure,members:[...t.members]}}

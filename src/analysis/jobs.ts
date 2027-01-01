@@ -104,6 +104,8 @@ export function start(session:string,p:Person,input:unknown):string{
     const j:Work={id:uuid(),title:s.title,session,created:now(),person:p.id,ownerName:p.name,options:opt,config:visible(cfg,true),total:s.steps.length,state:'queued',scanned:0,written:0,events:0,retries:0,elapsed:0,eta:null,error:'',next:0,preview:[],traces:[],decisions:[],instructions:[],current:'',log:[],usage:{rss:0,cpu:0}}
     requireThat(cfg.boundaries.provider!=='legacy'||cfg.annotate.provider==='legacy','The hosted pipeline must be selected for descriptions')
     j.config.terms=[]
+    delete j.config.boundaries.ssh
+    delete j.config.annotate.ssh
     j.protocol=version
     j.sourceRevision=s.revision
     j.retention=cfg.keepTraces?'enabled':'off'

@@ -67,6 +67,27 @@ The invitation grants no shell access. Terminal output can contain secrets even 
 | Concurrent remote calls | AUTODOCS_REMOTE_API_CONCURRENCY, default 8 |
 | Job management | Jobs → pause, resume, cancel or restart |
 
+### SSH inference
+
+**Settings → Analysis → Inference source → SSH**
+
+For Ollama enter a model name. For llama.cpp enter a public HTTPS address for the GGUF file. The connection check identifies NVIDIA hardware. Older cards may require CPU inference.
+
+| Setting | Value |
+| --- | --- |
+| SSH authentication | Server configuration and agent, password or private key |
+| Host verification | OpenSSH known hosts on the AutoDocs server |
+| `AUTODOCS_SSH_CONFIG` | Optional absolute OpenSSH configuration path |
+| `AUTODOCS_SSH_VAULT_KEY` | 32 random bytes in base64, or automatic local key in `$AUTODOCS_HOME/ssh-vault.key` |
+| Remote dependencies | Linux, NVIDIA drivers, Python 3, curl, tar, sha256sum |
+| `AUTODOCS_SSH_ENGINE_BUNDLE` | Trusted local Linux distribution directory containing `bin/ollama` and `lib/ollama/llama-server` with libraries, for hosts missing these engines |
+| `AUTODOCS_SSH_LLAMA_SERVER`, `AUTODOCS_SSH_OLLAMA` | Optional absolute executable paths on the remote host |
+| `AUTODOCS_SSH_REMOTE_TMPDIR` | Optional existing private remote directory for temporary inference files and runtime cache |
+| Diagnostics | **Test SSH connection** → **Test inference** with `pwd` |
+| Recording consent | **Allow remote processing with per-recording consent** and recording **Details** |
+
+Keep the vault key when moving the database. Without it AutoDocs cannot read saved SSH settings.
+
 ## Verification from the repository root
 
 Linux · Chromium · FFmpeg · [Rust client build](../README.md#recording)

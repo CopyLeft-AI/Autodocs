@@ -1,6 +1,11 @@
 import type {Note} from './records'
-export const providers=['rules','llamacpp','ollama','openai','cloudtemple','legacy'] as const
+export const providers=['rules','llamacpp','ollama','openai','cloudtemple','legacy','ssh'] as const
+export interface SshConfig {
+    host:string; port:number; user:string; auth:'agent'|'password'|'key'
+    secret?:string; hasSecret?:boolean; engine:'ollama'|'llamacpp'; gguf?:string
+}
 export interface Model {
+    ssh?:SshConfig
     provider:typeof providers[number]; url:string; model:string; alternatives:string[]
     key?:string; hasKey?:boolean; context:number; output:number; thinking:number; effort:'low'|'medium'|'high'
     temperature:number; threads:number; timeout:number; attempts:number; local:boolean

@@ -1,5 +1,6 @@
 // External
 import {SQL} from 'bun'
+import type {Settings} from '../shared-types/models'
 import {strict as assert} from 'node:assert'
 import {mkdtempSync,existsSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -77,12 +78,32 @@ try{
     const labels=JSON.stringify({version:2,events:[{label:'No original saved',depth:-1,content:null}]})
     await sql`INSERT INTO terminal_sessions VALUES(${older},'Summary only',2,${labels},null,now())`
     await sql`INSERT INTO terminal_session_access VALUES(${owner},${older},true,null,null,now(),false)`
+    const credential=crypto.randomUUID()
     for(const pass of [1,2]){
         const server=await launch()
         try{
             const {token,user}=await request('/login','',{email,password})
             assert.equal(user.id,owner)
             assert.equal(user.admin,true)
+            const headers={authorization:'Bearer '+token,'content-type':'application/json'}
+            const url=base+'/api/settings'
+            const config=await (await fetch(url,{headers})).json() as Settings
+            if(pass===1){
+                config.annotate.provider='ssh'
+                config.annotate.ssh={host:'inference.example',user:'fixture',auth:'password',port:22,secret:credential,engine:'ollama'}
+                const saved=await fetch(url,{headers,method:'PUT',body:JSON.stringify(config)})
+                assert.ok(saved.ok)
+                assert.ok(!(await saved.text()).includes(credential))
+            }else{
+                assert.equal(config.annotate.ssh?.host,'inference.example')
+                assert.equal(config.annotate.ssh?.hasSecret,true)
+                assert.equal(config.annotate.ssh?.secret,undefined)
+            }
+            const rows=await sql`SELECT payload FROM autodocs_studio.records WHERE kind='ssh_connections'`
+            assert.equal(rows.length,1)
+            assert.ok(!JSON.stringify(rows).includes(credential))
+            assert.ok(!JSON.stringify(rows).includes('inference.example'))
+            assert.ok(!(await Bun.file(join(root,'config.json')).text()).includes(credential))
             const list=await request('/sessions',token)
             assert.equal(list.length,2)
             const shared=await request('/login','',{email:'reader@example.test',password})

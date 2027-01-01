@@ -8,6 +8,7 @@ COPY ui ./ui
 RUN bun --bun run build
 
 FROM oven/bun:1.4.0 AS app
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-client tar gzip && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --production --ignore-scripts --frozen-lockfile && mkdir /workspace && chown bun:bun /workspace

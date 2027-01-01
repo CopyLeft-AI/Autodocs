@@ -88,6 +88,15 @@ router.post('/settings/restore',(req,res)=>{
     purge_traces()
     res.json(config)
 })
+router.post('/settings/ssh',async(req,res)=>{
+    requireThat(logged(req).configure,'Settings access required',403)
+    throttle('ssh'+req.ip,10)
+    const {stage,profile}=z.object({stage:z.enum(['boundaries','annotate']),profile:z.string().uuid().optional()}).parse(req.body)
+    const {connection}=await import('../../auth/inference-vault')
+    const {check_ssh}=await import('../../analysis/ssh')
+    const target=connection(selected(settings(),stage,profile))
+    res.json({message:await check_ssh(target,AbortSignal.timeout(300000))})
+})
 router.post('/settings/try',(req,res,next)=>{
     requireThat(logged(req).configure,'Settings access required',403)
     throttle('sample'+req.ip,10)
@@ -97,11 +106,11 @@ router.post('/settings/try',(req,res,next)=>{
     const stage=z.enum(['boundaries','annotate']).parse(req.body.stage)
     const m=selected(cfg,stage,z.string().uuid().optional().parse(req.body.profile))
     requireThat(m.provider!=='rules'&&m.provider!=='legacy','Select a chat or completion provider first')
-    requireThat(local(m)||cfg.allowCloud,'Remote processing is disabled',403)
+    requireThat(local(m)||cfg.allowCloud||(m.provider==='ssh'&&process.env.AUTODOCS_STRICT!=='1'),'Remote processing is disabled',403)
     const opt={boundaryModel:cfg.boundaries.model,annotateModel:cfg.annotate.model,allowThinking:false,summaryWordLimit:30,rules:false}
     const sample={id:'sample',command:'pwd',output:'/example',start:0,end:1,exit:0}
     const query=prompt(stage,m,opt,[],[sample],cfg.sharedPrefix)
-    const response=await infer(m,stage,query,opt,AbortSignal.timeout(45000),()=>{})
+    const response=await infer(m,stage,query,opt,AbortSignal.timeout(m.provider==='ssh'?720000:45000),()=>{})
     res.json({model:m.model,answer:response.answer.slice(0,2000)})
 })
 router.get('/admin',(req,res)=>{

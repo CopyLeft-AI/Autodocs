@@ -12,7 +12,9 @@ export async function serve(app:Express):Promise<void>{
         bootJobs()
         console.log(JSON.stringify({type:'result',service:'AutoDocs',url:origin}))
     })
-    for(const event of ['SIGINT','SIGTERM'])process.once(event,()=>server.close(()=>process.exit(0)))
+    for(const event of ['SIGINT','SIGTERM'])process.once(event,()=>server.close(()=>{
+        void import('../analysis/ssh').then(module=>module.close_ssh()).then(()=>process.exit(0),()=>process.exit(1))
+    }))
     for(const event of ['uncaughtException','unhandledRejection'])process.once(event,(e:unknown)=>{
         console.error(JSON.stringify({type:'error',event,message:e instanceof Error?e.message:'Unhandled failure'}))
         process.exit(1)
