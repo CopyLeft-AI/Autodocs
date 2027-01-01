@@ -48,7 +48,7 @@ def find(events, answer, monkeypatch, step=STEP):
 
 
 def judged(prompt):
-    return [int(n) for n in re.findall(r"\d+", prompt.rpartition("### STEPS TO JUDGE")[2])]
+    return [int(n) for n in re.findall(r"^\d+", prompt.rpartition("### STEPS TO JUDGE")[2], re.M)]
 
 
 @pytest.mark.parametrize("answer, expected", [
@@ -64,7 +64,7 @@ def test_answers_become_outcomes(answer, expected):
 
 def test_the_example_in_the_prompt_is_read_as_written():
     example = conversation.prompt_text("outcomes").rpartition("### EXAMPLE")[2]
-    wanted = [int(n) for n in example.partition("### STEPS TO JUDGE\n")[2].splitlines()[0].split(", ")]
+    wanted = judged(example.rpartition("Answer:")[0])
     moved = re.sub(r"^(\d+):", lambda m: f"{int(m[1]) + 100}:", example.rpartition("Answer:\n")[2], flags=re.M)
     assert list(outcomes.read_outcomes(moved, [n - 1 for n in wanted])) == [n - 1 for n in wanted]
 
@@ -81,26 +81,38 @@ def test_each_finished_step_gets_an_outcome(monkeypatch):
 def order(*parts):
     events = [event(n, *part, "label") for n, part in enumerate(parts)]
     steps = branches.whole_inputs(events)
-    ends = outcomes.answer_ends(steps, events)
-    return sorted(range(len(steps)), key=lambda i: (ends[i], -i))
+    answered = outcomes.answers_to(steps, events)
+    return sorted(range(len(steps)), key=lambda i: (answered.get(i, (i,))[0], -i)), {i: answer for i, (_, answer) in answered.items()}
 
 
 def test_an_input_is_judged_after_everything_that_answers_it():
     # Packets go out, the person stops, and only then it is clear that nothing came back.
-    assert order(("o", "$ "), ("i", "ping box\n"), ("o", "PING box\n"), ("i", "[Ctrl+C]"), ("o", "0 received\n"), ("o", "$ ")) == [0, 2, 4, 3, 1, 5]
-    # A wrong password: the question comes back, so the first try is over there.
+    assert order(("o", "$ "), ("i", "ping box\n"), ("o", "PING box\n"), ("i", "[Ctrl+C]"), ("o", "0 received\n"), ("o", "$ ")) == ([0, 2, 4, 3, 1, 5], {1: 4, 3: 4})
+    # A wrong password: the question comes back, so the first try is over there. The second try has no answer.
     assert order(
-        ("o", "$ "), ("i", "vault\n"), ("o", "Password: "), ("i", "[Hidden]\n"), ("o", "Sorry\n"), ("o", "Password: "),
-        ("i", "[Hidden]\n"), ("o", "Open\n"), ("o", "$ "),
-    ) == [0, 1, 2, 4, 3, 5, 7, 6, 8]
-    # In an editor the question after `activate` is no answer yet, the crash is.
+        ("o", "$ "), ("i", "vault\n"), ("o", "Password: "), ("i", "[Hidden]\n"), ("o", "Sorry\n"), ("o", "Password: "), ("i", "[Hidden]\n"), ("o", "$ "),
+    ) == ([0, 2, 4, 3, 5, 6, 1, 7], {1: 6, 3: 4, 6: None})
+    # In an editor the question after `activate` is no answer yet, the crash is. Opening it only shows that it waits.
     assert order(
         ("o", "$ "), ("i", "edit\n"), ("o", "&gt; "), ("i", "set a\n"), ("o", "&gt; "), ("i", "save\n"), ("o", "Saved\n"), ("o", "&gt; "),
         ("i", "activate\n"), ("o", "Password: "), ("i", "[Hidden]\n"), ("o", "Crash\n"), ("o", "$ "),
-    ) == [0, 1, 2, 3, 4, 6, 5, 7, 9, 11, 10, 8, 12]
+    ) == ([0, 2, 1, 3, 4, 6, 5, 7, 9, 11, 10, 8, 12], {1: 2, 3: None, 5: 6, 8: 11, 10: 11})
     # A recording that ends, and one without any prompt.
-    assert order(("o", "$ "), ("i", "sleep 9\n")) == [0, 1]
-    assert order(("i", "a\n"), ("o", "b\n"), ("i", "c\n")) == [1, 0, 2]
+    assert order(("o", "$ "), ("i", "sleep 9\n")) == ([0, 1], {1: None})
+    assert order(("i", "a\n"), ("o", "b\n"), ("i", "c\n")) == ([1, 0, 2], {0: 1, 2: None})
+
+
+def test_the_answer_stands_beside_the_input(monkeypatch):
+    _, asked = find(session(), lambda prompt: "\n".join(f"{n}: good, success" for n in judged(prompt)), monkeypatch)
+    assert asked[0].endswith('''### STEPS TO JUDGE
+103
+102, answered by 103: "Show that no answer came"
+106
+105, answered by 106: "Show one file"
+
+Answer:''')
+    _, asked = find(session()[:7], lambda prompt: "\n".join(f"{n}: good, success" for n in judged(prompt)), monkeypatch)
+    assert "105, no answer, the recording ends here\n" in asked[0]
 
 
 def test_what_the_model_passes_over_is_asked_once_more(monkeypatch):
