@@ -49,7 +49,7 @@ def test_a_command_found_with_ctrl_r_is_read_after_a_status_bar():
     ([("i", "s"), ("i", "3")], "Password: "),  # Nothing is shown, so nothing is told.
     ([*keys("a"), ("o", "\x1b[5;1Hb")], PROMPT),  # A program that draws the whole screen.
     ([("i", "\x12"), ("o", "\r(search): df")], PROMPT),  # The prompt is gone.
-    ([("i", "x"), ("o", "x" * 500)], PROMPT),
+    ([("i", "x"), ("o", "x" * 3000)], PROMPT),
 ])
 def test_an_uncertain_line_is_never_guessed(parts, before):
     lines, xml = entered(*parts, *ENTER, before=before)
@@ -79,3 +79,54 @@ def test_model1_reads_the_line_when_the_keys_do_not_tell_it():
 
     assert "<finished_line>df</finished_line>" in inputs(recalled)
     assert "<finished_line>" not in inputs(typed) and "<typed>df</typed>" in inputs(typed)
+
+
+def in_window(width, *parts):
+    """What was entered, and how the models read it, in a window of this width."""
+    import model0
+    import reading
+
+    lines = [{"version": 2, "width": width, "height": 10}, *([n / 10, *part] for n, part in enumerate(parts, 1))]
+    xml = parser0.cast_to_xml(parser0.separate_last_rows("\n".join(map(json.dumps, lines))), strip_controls=True)
+    return re.findall(r' entered="([^"]*)"', xml), [line.text for line in reading.read_lines([chunk.text for chunk in model0.extract_chunks(xml)])]
+
+
+START = [("o", "box:~# ")]
+
+
+def test_an_input_longer_than_the_window_is_read_over_its_rows():
+    """Recorded with bash in a window of 20 columns: the line goes on below, and Up goes back to its first row."""
+    typed = [*keys("echo one two"), ("i", " "), ("o", "  \r"), *keys("three")]
+    assert in_window(20, *START, *typed, *ENTER)[0] == ["echo one two three"]
+    assert in_window(20, *START, ("i", "\x1b[A"), ("o", "echo one two  \rthree"), ("i", "\x1b[A"), ("o", "\x1b[A" + "\x1b[C" * 2 + "ls\x1b[K\r\n\x1b[K\x1b[A" + "\x1b[C" * 9), *ENTER)[0] == ["ls"]
+
+
+def test_a_change_of_the_window_makes_a_long_input_uncertain_but_not_a_short_one():
+    short, long = keys("ls"), keys("echo " + "x" * 30)
+    assert in_window(80, *START, *short, ("r", "30x10"), *ENTER)[0] == ["ls"]
+    assert in_window(80, *START, *long, ("r", "30x10"), *ENTER)[0] == []
+    # From the next prompt on, the new width counts.
+    assert in_window(80, ("r", "20x10"), *START, *keys("echo one two"), ("i", " "), ("o", "  \r"), *keys("three"), *ENTER)[0] == ["echo one two three"]
+
+
+def test_typing_inside_of_a_line_is_one_input():
+    """The terminal draws the rest of the line again after each key."""
+    inside = [part for n, key in enumerate("the ") for part in (("i", key), ("o", key + "wifi" + "\b" * 4))]
+    _, lines = in_window(80, *START, *keys("up wifi"), *([("i", "\x1b[D"), ("o", "\b")] * 4), *inside, *ENTER, ("o", "done\r\nbox:~# "))
+    assert lines == ["box:~# ", "up wifi", "[Left x4]", "the [Enter]", "done", "box:~# "]
+
+
+def test_an_input_that_comes_back_is_shown_whole():
+    """The terminal draws only what is different."""
+    _, lines = in_window(80, *START, ("i", "\x1b[A"), ("o", "ifup eth0"), ("i", "\x1b[A"), ("o", "\b" * 7 + "down eth0"), *ENTER, ("o", "box:~# "))
+    assert lines[1] == "[Up]{ifup eth0}[Up]{ifdown eth0}[Enter]"
+
+
+def test_what_a_command_repeats_is_its_output():
+    _, lines = in_window(80, *START, *keys("echo hello"), *ENTER, ("o", "hello\r\nbox:~# "))
+    assert lines == ["box:~# ", "echo hello[Enter]", "hello", "box:~# "]
+
+
+def test_a_long_row_is_one_row():
+    _, lines = in_window(20, *START, *keys("cat a"), *ENTER, ("o", "This row is longer than the window.\r\nThe end\r\nbox:~# "))
+    assert lines[2] == "This row is longer than the window.\nThe end"

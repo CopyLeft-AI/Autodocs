@@ -1,13 +1,14 @@
 "use client";
 
 import { mdiCursorDefault, mdiMagnifyPlusOutline, mdiPan, mdiSelectDrag } from '@mdi/js';
-import { IconArrowDown, IconArrowUp, IconArrowsHorizontal, IconClockPause, IconMinus, IconPencil, IconPlus, IconTrash } from '@tabler/icons-react';
+import { IconAppWindow, IconArrowDown, IconArrowUp, IconArrowsHorizontal, IconClockPause, IconMinus, IconPencil, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { MdiIcon } from '@/app/components/MdiIcon';
 import { provenanceLabel, provenanceOf, type Annotation, type AnnotationLayer } from '@/app/lib/annotations/types';
 import type { CastEvent } from '@/app/lib/cast/parse';
 import { isLiveId } from '@/app/lib/editor/live';
 import { clamp, constrainViewport, findPauses, fitViewport, follow, formatPause, formatTime, pixelToTime, rulerTicks, shortenPauses, stackLanes, timeToPixel, zoomAt, type Viewport } from '@/app/lib/editor/timeline';
+import { sizeAt, sizeText, type WindowSize } from '@/app/lib/editor/window-size';
 import { OUTCOME_STYLES, OutcomeIcon } from './OutcomeBadge';
 import { PROVENANCE_STYLES } from './provenance';
 
@@ -26,6 +27,7 @@ const PLAIN = { toView: (timeMs: number) => timeMs, toReal: (viewMs: number) => 
 
 interface TimelineProps {
   events: CastEvent[];
+  windows: WindowSize[];
   durationMs: number;
   timeMs: number;
   isPlaying: boolean;
@@ -59,7 +61,7 @@ interface Drag {
  * Everything outside talks in times of the recording. Only the axis can shorten pauses.
  */
 export function Timeline(properties: TimelineProps) {
-  const { events, timeMs, isPlaying, layers, annotations, activeLayerId, selectedId, rangeA, rangeB, readOnly } = properties;
+  const { events, windows, timeMs, isPlaying, layers, annotations, activeLayerId, selectedId, rangeA, rangeB, readOnly } = properties;
   const pauses = useMemo(() => findPauses(events, properties.durationMs), [events, properties.durationMs]);
   const shortened = useMemo(() => shortenPauses(pauses, properties.durationMs), [pauses, properties.durationMs]);
   // Short pauses help when somebody was away for most of the recording; the button overrules this.
@@ -67,6 +69,8 @@ export function Timeline(properties: TimelineProps) {
   const isShort = pauses.length > 0 && (chosen ?? shortened.durationMs < properties.durationMs / 2);
   const scale = isShort ? shortened : PLAIN;
   const durationMs = isShort ? shortened.durationMs : properties.durationMs;
+  const [showWindows, setShowWindows] = useState(false);
+  const windowNow = sizeAt(windows, timeMs);
   const [mode, setMode] = useState<TimelineMode>('cursor');
   const [width, setWidth] = useState(800);
   const [view, setView] = useState<Viewport | null>(null);
@@ -212,6 +216,12 @@ export function Timeline(properties: TimelineProps) {
             <IconClockPause size={14} /> Short pauses
           </button>
         )}
+        {windowNow && (
+          <button type="button" aria-pressed={showWindows} title={`${showWindows ? 'Hide' : 'Show'} the size of the terminal window on the timeline. ${windows.length === 1 ? 'It never changed.' : `It changed ${windows.length - 1} time${windows.length === 2 ? '' : 's'}.`}`} onClick={() => setShowWindows(!showWindows)}
+            className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-xs ${showWindows ? 'border-primary bg-primary/15' : 'border-border hover:bg-accent'}`}>
+            <IconAppWindow size={14} /> Window <span className="font-mono">{sizeText(windowNow)}</span>
+          </button>
+        )}
         <span className="text-[11px] text-muted-foreground">Ctrl + wheel zooms, Shift + wheel scrolls</span>
         {!readOnly && (
           <button type="button" onClick={properties.onAddLayer} className="ml-auto inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs hover:bg-accent">
@@ -223,6 +233,7 @@ export function Timeline(properties: TimelineProps) {
       <div className="flex max-h-[34vh] overflow-y-auto">
         <div className="shrink-0 border-r border-border" style={{ width: LABEL_WIDTH }}>
           <div className="h-6 border-b border-border" />
+          {showWindows && <div className="h-6 border-b border-border/60 px-2 text-xs leading-6 text-muted-foreground">Window size</div>}
           {layers.map((layer, index) => {
             const height = stackLanes(annotations.filter((entry) => entry.layerId === layer.id)).count * LANE_HEIGHT + 8;
             return (
@@ -262,6 +273,21 @@ export function Timeline(properties: TimelineProps) {
               </span>
             ))}
           </div>
+          {showWindows && (
+            <div className="relative h-6 border-b border-border/60" role="list" aria-label="Window size">
+              {windows.map((size) => {
+                const left = pixelAt(size.startMs);
+                const long = Math.max(2, pixelAt(size.endMs) - left);
+                if (left > width || left + long < 0) return null;
+                return (
+                  <div key={size.startMs} role="listitem" title={`Window: ${size.columns} columns, ${size.rows} rows\n${formatTime(size.startMs, true)} to ${formatTime(size.endMs, true)}`}
+                    className="absolute inset-y-0.5 overflow-hidden rounded-sm border border-slate-400/50 bg-slate-400/15 font-mono text-[10px] leading-[18px]" style={{ left, width: long }}>
+                    <span className="px-1 whitespace-nowrap" style={{ marginLeft: Math.max(0, -left) }}>{sizeText(size)}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           {isShort && pauses.map((pause) => {
             const left = pixelAt(pause.startMs);
             const long = pixelAt(pause.endMs) - left;

@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- The timeline can show the size of the terminal window ("Window"), with every change during the recording; the button names the size at the playhead.
 - Each event says whether it worked: Success, Failed, or Unclear when the recording does not show it (prompt style "conversation"). Model 1 judges finished inputs and what programs show; goals and groups get an outcome with their name, and Model 1 sees the outcomes of the steps before it names them. The tree, the graphs and the timeline show it, and a person can change it. A row in which a program only waits, and parts of an input that was typed with corrections, have none.
 - A text game for the terminal, written in Haskell (`annotation-game`): it shows one event, asks one question, and the answer improves the annotation at once: cut, join or make events, correct texts, errors and program names. The profile shows the points, only to the person who earned them.
 - With `llama-server --slot-save-path`, the fixed text at the beginning of each prompt (style "conversation") is kept in a file and loaded when its task begins, instead of being read again.
@@ -70,6 +71,9 @@ All notable changes to this project are documented here, following
 - Failed or cancelled analyses can be deleted from their own panel.
 
 ### Fixed
+- The analysis knows the width of the terminal window, also when it changes (prompt style "conversation"). An input that is longer than one row of the window is read whole, as the terminal showed it; before, the models did not get the finished line.
+- Typing inside of a line is one input: the rest of the line, which the terminal draws again after each key, is no output of a program. An input that [Up] brings back is shown whole, and not only the part that differs from the one before.
+- What a command such as `echo` repeats is its output, and no longer lost as an echo of the keys.
 - A password is one input, not one annotation per key (prompt style "conversation"): the signs that a program shows for each key count as its echo. Text that a program answered with such signs, or did not show at all, is called `[Hidden]` for the models, so it stands in no prompt and no label; its length is not told either. The recording itself still holds the keys.
 - The inference log tells each thing once: a new guess of the number of events is no progress, a finished request is one entry, and an error no longer stands there twice. An answer that was cut off at its limit is no error, because its complete lines are used.
 - The remaining time and the percentage of a local analysis use the measured speed of each step. Before, an analysis with slow labels could promise 45 minutes instead of many hours.
