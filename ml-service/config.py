@@ -53,6 +53,7 @@ class StepConfig:
     max_tokens: int = 32
     num_thread: int = 1
     max_attempts: int = 3
+    request_retries: int = 5
     reasoning_effort: str = "low"
     summary_word_limit: int = 50
 
@@ -83,6 +84,7 @@ STEP_FIELDS: dict[str, tuple[str, float | None, float | None]] = {
     "maxTokens": ("integer", 1, 100000),
     "numThread": ("integer", 1, 1024),
     "maxAttempts": ("integer", 1, 6),
+    "requestRetries": ("integer", 0, 8),
     "reasoningEffort": ("choice", None, None),
     "summaryWordLimit": ("integer", 1, 500),
 }
@@ -198,6 +200,7 @@ def _step_defaults(step: str, backend: str) -> dict[str, Any]:
         "maxTokens": max_tokens,
         "numThread": _env_int("OLLAMA_NUM_THREAD", os.cpu_count() or 1),
         "maxAttempts": _env_int("CLOUDTEMPLE_MAX_ATTEMPTS", 3),
+        "requestRetries": 5,
         "reasoningEffort": os.getenv("MODEL1_REASONING_EFFORT", "low"),
         "summaryWordLimit": _env_int("SUMMARY_WORD_LIMIT", 50),
     }
@@ -233,7 +236,7 @@ def _resolve_step(step: str, stored: dict[str, Any]) -> StepConfig:
         api_key=api_key, timeout_seconds=float(pick("timeoutSeconds")),
         max_tokens=int(pick("maxTokens")), num_thread=int(pick("numThread")),
         max_attempts=int(pick("maxAttempts")), reasoning_effort=pick("reasoningEffort"),
-        summary_word_limit=int(pick("summaryWordLimit")),
+        summary_word_limit=int(pick("summaryWordLimit")), request_retries=int(pick("requestRetries")),
     )
 
 
@@ -306,6 +309,7 @@ def public_view(stored: dict[str, Any]) -> dict[str, Any]:
                 "backend": effective.backend, "model": effective.model, "baseUrl": effective.base_url,
                 "timeoutSeconds": effective.timeout_seconds, "maxTokens": effective.max_tokens,
                 "numThread": effective.num_thread, "maxAttempts": effective.max_attempts,
+                "requestRetries": effective.request_retries,
                 "reasoningEffort": effective.reasoning_effort, "summaryWordLimit": effective.summary_word_limit,
             },
             "apiKeySet": bool(effective.api_key),

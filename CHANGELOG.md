@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Stream partial results and retry interrupted inference
 - Support selectable models and deployment settings
 - Restore the upstream analysis service with persistent inference retries
 - Opt-in shared shells with browser and SSH keyboard access, revocable invitations and recorded terminal output
