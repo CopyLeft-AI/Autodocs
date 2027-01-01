@@ -11,10 +11,11 @@ Two things are facts of the recording, and no model decides about them:
   commands.py). A prompt that waits belongs to no command, so a branch never
   begins or ends with it: the work is over when the shell waits again.
 
-Model 1 gets the list of commands and says which ones serve one goal. There is no
-list of kinds of goals. Then it is asked for smaller groups inside, but only
-where a lot happened: in a goal with many commands, and in a command that is a
-long conversation, for example an editor or a program that asks questions.
+First Model 1 looks into each command that is a long conversation, for example an
+editor or a program that asks questions: it names it, says how it ended, and finds
+smaller groups. Then it gets the list of commands and says which ones serve one
+goal. There is no list of kinds of goals. In a goal with many commands it is asked
+for smaller groups again.
 
 A recording without a prompt has no commands. Then its steps are grouped.
 
@@ -163,7 +164,10 @@ def command_steps(units: Sequence[Step], spans: Sequence[Tuple[int, int]]) -> Li
         members = tuple(unit for unit in units if first <= unit.first <= last)
         if not members:
             continue
-        begin, rest = members[0], [shorten(unit.summary, TEXT_CHARS * 2) for unit in members[1:]]
+        # What failed is said here too: the input alone does not show it.
+        begin, rest = members[0], [
+            shorten(unit.summary, TEXT_CHARS * 2) + (" (failure)" if unit.outcome == "failure" else "") for unit in members[1:]
+        ]
         if len(rest) > 4:
             rest = [*rest[:2], f"[{len(rest) - 4} more]", *rest[-2:]]
         summary = f"{begin.summary}. Then: {'; '.join(rest)}" if rest else begin.summary
@@ -349,8 +353,29 @@ class _Grouping:
 
 
 async def find_groups(steps: Sequence[Step], asking: _Grouping) -> AsyncIterator[Branch]:
-    """Yield the goals that these commands or steps serve, and then what is inside of them."""
+    """Yield what is inside of long commands, then the goals that these commands or steps serve.
+
+    The long commands come first: whether an editor session worked is only known
+    when all of it was read, and the goals need to know it.
+    """
     found: List[Step] = list(steps)
+    done: Set[Tuple[int, int]] = set()
+    for at, command in enumerate(steps):
+        if not command.is_command or len(command.members) <= FEW:
+            continue
+        begin = command.members[0]
+        units = join_repeats(command.members)
+        name, groups = await asking.ask(
+            units, f"{command.act} - {begin.summary}", f"Looking into the command {command.act[:60]}", task="command", shortest=1,
+        )
+        if name:
+            title, outcome = name[0], name[1] or command.outcome
+            done.add((command.first, command.last))
+            found[at] = replace(command, summary=title + command.summary[len(begin.summary):], outcome=outcome)
+            yield Branch(command.first, command.last, title, asking.next_index - 1, outcome)
+        for begin_at, stop, text, outcome, index in groups:
+            yield Branch(units[begin_at].first, units[stop].last, text, index, outcome)
+
     goals: List[Tuple[Branch, Tuple[Step, ...]]] = []
     kind = "commands" if any(step.is_command for step in steps) else "annotations"
     for level in range(1, LEVELS_UP + 1):
@@ -360,22 +385,24 @@ async def find_groups(steps: Sequence[Step], asking: _Grouping) -> AsyncIterator
         shortest = 1 if level == 1 and kind == "commands" else 2
         _, groups = await asking.ask(found, None, f"Grouping {len(found)} {kind}, level {level}", shortest=shortest)
         merged, position = [], 0
-        for begin, stop, text, outcome, index in groups:
-            members = tuple(found[begin:stop + 1])
-            merged.extend(found[position:begin])
+        for begin_at, stop, text, outcome, index in groups:
+            members = tuple(found[begin_at:stop + 1])
+            merged.extend(found[position:begin_at])
             position = stop + 1
-            if members[0].first == members[-1].last:
-                merged.extend(members)  # Only one leaf: there is nothing to group.
+            span = (members[0].first, members[-1].last)
+            # Only one leaf: there is nothing to group. Or a long command, which has its name and result already.
+            if span[0] == span[1] or span in done:
+                merged.extend(members)
                 continue
-            branch = Branch(members[0].first, members[-1].last, text, index, outcome)
-            merged.append(Step(branch.first, branch.last, "group", text, members, outcome=outcome))
+            branch = Branch(*span, text, index, outcome)
+            merged.append(Step(*span, "group", text, members, outcome=outcome))
             goals.append((branch, members))
+            done.add(span)
             yield branch
         found = merged + found[position:]
         if not groups:
             break
 
-    done: Set[Tuple[int, int]] = {(goal.first, goal.last) for goal, _ in goals}
     inside = [(goal.summary, members, 1) for goal, members in goals]
     # Commands for which the model named no goal.
     inside.append(("", tuple(step for step in found if step.is_command), MAX_LEVELS))
@@ -383,19 +410,7 @@ async def find_groups(steps: Sequence[Step], asking: _Grouping) -> AsyncIterator
         outer, members, depth = inside.pop(0)
         for command in (step for step in members if step.is_command and step.first < step.last):
             span = (command.first, command.last)
-            is_goal = span == (members[0].first, members[-1].last) and bool(outer)
-            if len(command.members) > FEW:
-                title = f"{command.act} - {command.members[0].summary}"
-                units = join_repeats(command.members)
-                name, groups = await asking.ask(units, title, f"Looking into the command {command.act[:60]}", task="command", shortest=1)
-                if span not in done:
-                    done.add(span)
-                    title, outcome = name or (command.members[0].summary, None)
-                    yield Branch(*span, title, asking.next_index - 1, outcome or command.outcome)
-                for begin, stop, text, outcome, index in groups:
-                    if not (is_goal and _same_words(text, outer)):
-                        yield Branch(units[begin].first, units[stop].last, text, index, outcome)
-            elif not outer and span not in done:
+            if span not in done and (not outer or len(command.members) > FEW):
                 done.add(span)
                 yield Branch(*span, command.members[0].summary, asking.next_index, command.outcome)
                 asking.next_index += 1
@@ -403,10 +418,10 @@ async def find_groups(steps: Sequence[Step], asking: _Grouping) -> AsyncIterator
         if not outer or len(members) <= limit or depth > MAX_LEVELS:
             continue
         _, groups = await asking.ask(members, outer, f'Looking for smaller groups inside "{outer}"')
-        for begin, stop, text, outcome, index in groups:
-            branch = Branch(members[begin].first, members[stop].last, text, index, outcome)
+        for begin_at, stop, text, outcome, index in groups:
+            branch = Branch(members[begin_at].first, members[stop].last, text, index, outcome)
             # The commands in it were looked at above.
-            smaller = tuple(replace(step, is_command=False) for step in members[begin:stop + 1])
+            smaller = tuple(replace(step, is_command=False) for step in members[begin_at:stop + 1])
             inside.append((text, smaller, depth + 1))
             yield branch
 

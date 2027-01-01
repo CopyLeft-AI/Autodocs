@@ -73,8 +73,34 @@ def test_each_finished_step_gets_an_outcome(monkeypatch):
     """The corrected input counts once, at its last event; a prompt has none."""
     found, asked = find(session(), lambda prompt: "\n".join(f"{n}: reason, {'failure' if n in (102, 103) else 'success'}" for n in judged(prompt)), monkeypatch)
     assert found == {3: "failure", 4: "failure", 6: "success", 7: "success"}
+    assert judged(asked[0]) == [103, 102, 106, 105]  # The answer of the program first.
     assert 'person "ping box[Enter]"' in asked[0] and "pnig" not in asked[0]
     assert json.loads(outcomes.outcomes_line(50, found)) == {"idx": 50, "outcomes": [[3, "failure"], [4, "failure"], [6, "success"], [7, "success"]]}
+
+
+def order(*parts):
+    events = [event(n, *part, "label") for n, part in enumerate(parts)]
+    steps = branches.whole_inputs(events)
+    ends = outcomes.answer_ends(steps, events)
+    return sorted(range(len(steps)), key=lambda i: (ends[i], -i))
+
+
+def test_an_input_is_judged_after_everything_that_answers_it():
+    # Packets go out, the person stops, and only then it is clear that nothing came back.
+    assert order(("o", "$ "), ("i", "ping box\n"), ("o", "PING box\n"), ("i", "[Ctrl+C]"), ("o", "0 received\n"), ("o", "$ ")) == [0, 2, 4, 3, 1, 5]
+    # A wrong password: the question comes back, so the first try is over there.
+    assert order(
+        ("o", "$ "), ("i", "vault\n"), ("o", "Password: "), ("i", "[Hidden]\n"), ("o", "Sorry\n"), ("o", "Password: "),
+        ("i", "[Hidden]\n"), ("o", "Open\n"), ("o", "$ "),
+    ) == [0, 1, 2, 4, 3, 5, 7, 6, 8]
+    # In an editor the question after `activate` is no answer yet, the crash is.
+    assert order(
+        ("o", "$ "), ("i", "edit\n"), ("o", "&gt; "), ("i", "set a\n"), ("o", "&gt; "), ("i", "save\n"), ("o", "Saved\n"), ("o", "&gt; "),
+        ("i", "activate\n"), ("o", "Password: "), ("i", "[Hidden]\n"), ("o", "Crash\n"), ("o", "$ "),
+    ) == [0, 1, 2, 3, 4, 6, 5, 7, 9, 11, 10, 8, 12]
+    # A recording that ends, and one without any prompt.
+    assert order(("o", "$ "), ("i", "sleep 9\n")) == [0, 1]
+    assert order(("i", "a\n"), ("o", "b\n"), ("i", "c\n")) == [1, 0, 2]
 
 
 def test_what_the_model_passes_over_is_asked_once_more(monkeypatch):
@@ -115,7 +141,7 @@ def test_goals_are_named_with_the_outcomes_in_sight(monkeypatch):
         return [branch async for branch in branches.find_branches(session(), None, STEP, outcomes=known)]
 
     found = {(one.first, one.last): one.outcome for one in asyncio.run(run())}
-    assert "Show that no answer came. Result: failure." in asked[0] and "Show one file. Result: success." in asked[0]
+    assert "Show that no answer came (failure). Result: failure." in asked[0] and "Show one file. Result: success." in asked[0]
     # The input with its correction has the outcome of its last event; the goal has its own.
     assert found == {(1, 3): "failure", (1, 7): "failure"}
     assert json.loads(branches.branch_line(branches.Branch(1, 7, "x", 9, "failure")))["outcome"] == "failure"

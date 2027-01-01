@@ -9,6 +9,9 @@ Some events have no outcome, and these are facts of the recording:
 - A part of an input that was typed with corrections. Its errors and repairs have
   marks (marks.py); the outcome belongs to the event that finishes the input.
 
+A small model writes a verdict before it looks at what comes later. So it is asked
+in another order: first about the answers of the programs, then about the input.
+
 The outcome of a goal comes with its name (branches.py).
 """
 
@@ -19,7 +22,7 @@ from typing import Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
 import httpx
 
-from branches import LONGEST_PART, OUTCOMES, SMALLEST_PART, Step, step_list, whole_inputs
+from branches import FEW, LONGEST_PART, OUTCOMES, SMALLEST_PART, Step, step_list, whole_inputs
 from commands import commands, waiting_row
 from config import StepConfig
 from context_window import context_tokens, estimate_tokens
@@ -52,6 +55,34 @@ def read_outcomes(answer: str, judged: Sequence[int]) -> Dict[int, str]:
 def outcomes_line(idx: int, outcomes: Dict[int, str]) -> str:
     """One line of a job's result: `outcomes` holds pairs of an event's idx and its outcome."""
     return json.dumps({"idx": idx, "outcomes": sorted(outcomes.items())})
+
+
+def answer_ends(steps: Sequence[Step], events: Sequence[Event]) -> List[int]:
+    """For each step the position of the last one that answers it; a program's own step answers itself.
+
+    An input is over when the row that waited for it waits again: after a wrong
+    password the question comes back, after a command the prompt. When that is far
+    away, as for an editor that was opened, the direct answer counts.
+    """
+    rows = {i: row for i in range(len(events)) if (row := waiting_row(events, i)) is not None}
+    begins = {first: last for first, last in commands(events)}
+    result = []
+    for at, step in enumerate(steps):
+        end = at
+        if step.act.startswith("person "):
+            limit = begins.get(step.first)
+            if limit is None:
+                row = rows.get(step.first - 1)
+                around = max((last for first, last in begins.items() if first <= step.first <= last), default=len(events) - 1)
+                again = next((i for i in rows if i > step.last and rows[i] == row), None) if row is not None else None
+                limit = step.last if row is None else min(around, again - 1 if again is not None else around)
+            end = max((i for i in range(at, len(steps)) if steps[i].last <= limit), default=at)
+            if end == at or end - at >= FEW:
+                end = at
+                while end + 1 < len(steps) and not steps[end + 1].act.startswith("person ") and steps[end + 1].first not in rows:
+                    end += 1
+        result.append(end)
+    return result
 
 
 def _parts(steps: Sequence[Step], events: Sequence[Event], room: int) -> List[Tuple[int, int]]:
@@ -87,6 +118,7 @@ async def find_outcomes(
     room = context_tokens() - step.max_tokens - TEMPLATE_TOKENS
     steps = whole_inputs(events)
     waiting = {i for i in range(len(events)) if waiting_row(events, i) is not None}
+    ends = answer_ends(steps, events)
     outcomes: Dict[int, str] = {}
     requests = 0
 
@@ -100,7 +132,8 @@ async def find_outcomes(
         names = subject.set(f"outcomes, steps {judged[0] + 1}-{judged[-1] + 1}")
         target = inference_target.set(InferenceTarget(event_index=first_index + requests))
         requests += 1
-        inside = [position - begin for position in judged]
+        # The answers first, and of several inputs with the same answer the last one first.
+        inside = [position - begin for position in sorted(judged, key=lambda position: (ends[position], -position))]
         request = replace(step, max_tokens=min(step.max_tokens, 40 + 20 * len(judged)))
         try:
             answer = await run_inference(request, lambda: complete(

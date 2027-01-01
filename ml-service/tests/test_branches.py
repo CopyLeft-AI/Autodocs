@@ -295,9 +295,10 @@ def test_no_branch_begins_or_ends_with_a_prompt_that_waits(monkeypatch):
         return [b async for b in branches.find_branches(UPGRADE, None, STEP)]
 
     found = asyncio.run(run())
+    # The long command first: the goals are named with its result in sight.
     assert [(b.first, b.last, b.summary, b.idx) for b in found] == [
-        (1, 11, "Upgrade all packages", 13), (4, 9, "Upgrade until the disk is full", 14), (6, 7, "Agree to continue", 14)]
-    assert '102. person "apt upgrade[Enter]" - Start the upgrade. Then: Show the plan; Ask; [1 more]; Show the download; Show an error\n103. person "true[Enter]" - Do nothing' in asked[0]
+        (4, 9, "Upgrade until the disk is full", 13), (6, 7, "Agree to continue", 13), (1, 11, "Upgrade all packages", 14)]
+    assert '102. person "apt upgrade[Enter]" - Upgrade until the disk is full. Then: Show the plan; Ask; [1 more]; Show the download; Show an error\n103. person "true[Enter]" - Do nothing' in asked[1]
 
 
 def test_a_goal_that_is_one_command_is_one_branch(monkeypatch):
@@ -313,7 +314,37 @@ def test_a_goal_that_is_one_command_is_one_branch(monkeypatch):
 
     # "true" is a single leaf, which needs no branch.
     assert [(b.first, b.last, b.summary) for b in asyncio.run(run())] == [
-        (1, 2, "Read the lists"), (4, 9, "Upgrade"), (6, 7, "Agree to continue")]
+        (4, 9, "Upgrade the packages of the system"), (6, 7, "Agree to continue"), (1, 2, "Read the lists")]
+
+
+def test_a_goal_knows_how_a_long_command_ended(monkeypatch):
+    """The input opened the editor, and then the program crashed: the look into the command decides."""
+    asked = []
+
+    async def fake(client, prompt, step, **_):
+        asked.append(prompt)
+        return "Upgrade until the disk is full: 101 to 106, failure" if "THE COMMAND\nperson \"apt" in prompt else "Upgrade: 102 to 102, success"
+
+    monkeypatch.setattr(branches, "complete", fake)
+
+    async def run():
+        return [b async for b in branches.find_branches(UPGRADE, None, STEP, outcomes={4: "success", 9: "failure"})]
+
+    found = {(b.first, b.last): (b.summary, b.outcome) for b in asyncio.run(run())}
+    assert found[4, 9] == ("Upgrade until the disk is full", "failure")
+    assert "Show an error (failure). Result: failure." in asked[1]
+
+
+def test_a_long_command_without_a_name_keeps_its_first_label(monkeypatch):
+    async def fake(client, prompt, step, **_):
+        return "none" if "THE COMMAND\nperson" in prompt else "Upgrade all packages: 101 to 103, success"
+
+    monkeypatch.setattr(branches, "complete", fake)
+
+    async def run():
+        return [(b.first, b.last, b.summary) async for b in branches.find_branches(UPGRADE, None, STEP)]
+
+    assert asyncio.run(run()) == [(1, 11, "Upgrade all packages"), (4, 9, "Start the upgrade")]
 
 
 def pager(rounds, keys=" "):
@@ -347,7 +378,7 @@ def test_a_long_command_gets_one_name_and_no_groups_by_accident(monkeypatch):
     async def run(events):
         return [(b.first, b.last, b.summary) async for b in branches.find_branches(events, None, STEP)]
 
-    assert asyncio.run(run(pager(60))) == [(1, 125, "Look for errors"), (3, 122, "Go forward to the end")]
+    assert asyncio.run(run(pager(60))) == [(1, 125, "Read the log page by page"), (3, 122, "Go forward to the end")]
     assert len(asked) == 2
     # Different keys each time: the list is long and is asked for in parts. The name of a part is no group.
     asked.clear()

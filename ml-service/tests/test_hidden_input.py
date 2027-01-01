@@ -6,6 +6,7 @@ import pytest
 
 import conversation
 import model0
+import model1
 import parser0
 import reading
 
@@ -79,3 +80,9 @@ def test_keys_in_a_program_with_the_whole_screen_are_commands():
 def test_the_models_learn_what_the_word_means():
     assert "[Hidden]" in conversation.prompt_text("common")
     assert conversation.typed_text("<user_input>[Hidden]</user_input><user_input>\n</user_input>") is None
+
+
+def test_the_label_model_sees_that_something_was_typed():
+    """Without this it wrote "Submit empty password"."""
+    xml = f"<event>{HIDDEN}</event>"
+    assert "<typed>[Hidden]</typed>" in model1.build_inputs({"target_idxs": [0], "target_events": [xml], "stillOpen": "nothing"}, depth_in_words=True)

@@ -21,6 +21,7 @@ from cloudtemple import chat_completion
 from llamacpp_chat import AnswerTooLong, chat_completion as llama_chat_completion
 from inference_retry import InferenceTarget, inference_target
 from inference_retry import IncompleteInferenceResponse, run_inference, subject
+from hidden_input import HIDDEN
 from conversation import LABEL_TOKENS, TYPED_CHARS, UNKNOWN, build_label_prompt, entered_line, finishes_input, input_line, shorten, typed_text
 from reading import as_xml, event_lines
 from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
@@ -320,6 +321,8 @@ def build_inputs(pkg: dict, depth_in_words: bool = False) -> str:
     if depth_in_words and pkg.get("lastInput"):
         depth += f"\n  <last_input>{html.escape(pkg['lastInput'], quote=False)}</last_input>"
     typed = typed_text(pkg["target_events"][0]) if depth_in_words else None
+    if typed is None and depth_in_words and HIDDEN in pkg["target_events"][0]:
+        typed = HIDDEN  # Otherwise a hidden password looks like an input without text.
     # With keys such as Up or Tab only the terminal knows the line.
     entered = entered_line(pkg["target_events"][0]) if depth_in_words else None
     if entered and input_line((pkg.get("inputBefore") or "") + pkg["target_events"][0]) is None:

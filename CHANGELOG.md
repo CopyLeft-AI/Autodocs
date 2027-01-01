@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- An input is judged after its answers, and goals know how long commands ended
 - The size of the terminal window, for the models and on the timeline
 - Each event and each goal says whether it worked
 - A hidden password is one input, and no model sees it

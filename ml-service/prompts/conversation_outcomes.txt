@@ -5,13 +5,13 @@ The section "### STEPS" at the end lists all steps in order. Each line has a num
 - "person": what somebody enters. Special keys stand in square brackets: [Up] brings back an old input, [Enter] finishes the input. [Hidden] is text that nobody could see, for example a password.
 - "program": what a program shows.
 
-The section "### STEPS TO JUDGE" names the numbers for which you write a line. Write one line for each of them, in order, and nothing else: the number, then in at most six words what came of it, then one of the words success, failure or unclear.
+The section "### STEPS TO JUDGE" names the numbers for which you write a line. Keep the order of that section: an input comes after the answers to it, so that you first look at what the programs showed, and then say whether the input worked. Write one line for each number and nothing else: the number, then in at most six words what came of it, then one of the words success, failure or unclear.
 
 ### RULES
 - success: the step did what it was for. For a person: the program did what was asked. For a program: it shows a result, or says that something worked.
 - failure: the step did not do what it was for. For a person: the program refused it, showed an error, or did something else. For a program: it reports an error, or that something could not be done.
 - unclear: the steps do not show whether it worked. Never guess.
-- Judge a step of the person by what the program shows after it, not by what the person wanted.
+- Judge a step of the person by what the program shows after it, not by what the person wanted. An input that corrects an earlier one or tries it again is a failure too if the program shows an error again.
 - A command can run without an error and still fail: a connection test without any answer is a failure.
 - A program that only shows an error of something else, for example a log, did its work: success.
 - A command that says nothing, and after which the work simply goes on, is a success.
@@ -35,20 +35,29 @@ The section "### STEPS TO JUDGE" names the numbers for which you write a line. W
 13. program "wlan0: connection failed" - Show that the connection failed
 14. person "./sync.sh[Enter]" - Start sync.sh
 
+15. program "sync.sh: line 4: rsync: not found" - Show that rsync does not exist
+16. person "bash sync.sh[Enter]" - Correct the command and start sync.sh again
+17. program "sync.sh: line 4: rsync: not found" - Show that rsync does not exist
+18. person "./watch.sh[Enter]" - Start watch.sh
+
 ### STEPS TO JUDGE
-1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14
+2, 4, 3, 1, 6, 5, 7, 11, 10, 8, 13, 12, 15, 14, 17, 16, 18
 
 Answer:
-1: no answer came back, failure
 2: it began to send, success
-3: the ping stopped, success
 4: all packets were lost, failure
-5: the service does not exist, failure
-6: it could not restart anything, failure
+3: the ping stopped, success
+1: no answer came back, failure
+6: the service does not exist, failure
+5: it could not restart anything, failure
 7: no error, the work goes on, success
-8: the login was refused, failure
-10: the password was wrong, failure
 11: it refused the login, failure
-12: the log was shown, success
+10: the password was wrong, failure
+8: the login was refused, failure
 13: it shows the log, success
-14: the recording ends before, unclear
+12: the log was shown, success
+15: a program is missing, failure
+14: it stopped with an error, failure
+17: the same error again, failure
+16: the new try failed too, failure
+18: the recording ends before, unclear
