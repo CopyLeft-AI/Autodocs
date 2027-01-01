@@ -57,7 +57,12 @@ const engine_script = String.raw`
         [ "$code" -eq 0 ] || exit 34
         layers=999
         if [ "$cpu" = yes ]; then layers=0; fi
-        HOME="$work" XDG_CACHE_HOME="$work/cache" "$binary" --host 127.0.0.1 --port "$port" --model "$work/model.gguf" --alias "$model" --n-gpu-layers "$layers" \
+        set -- --parallel 1
+        if "$binary" --help 2>&1 | grep -q -- '--slot-save-path'; then
+            mkdir -m 700 "$work/slots" || exit 36
+            set -- "$@" --slot-save-path "$work/slots/"
+        fi
+        HOME="$work" XDG_CACHE_HOME="$work/cache" "$binary" "$@" --host 127.0.0.1 --port "$port" --model "$work/model.gguf" --alias "$model" --n-gpu-layers "$layers" \
             --ctx-size 8192 --threads 2 --threads-batch 2 >"$work/engine.log" 2>&1 &
         engine_pid=$!
     fi

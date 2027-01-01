@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Enable prompt slot reuse on compatible SSH servers and configurable local llama.cpp launches
 - Run conversation analysis with the selected workspace profiles and stream traces to the inspector
 - Recover input timing only from confirmed visible echoes and drop it on private timelines
 - Exercise goal navigation, window sizes and scoring in Chromium
@@ -81,6 +82,7 @@ All notable changes to this project are documented here, following
 ## Previous implementation before the rewrite
 
 ### Added
+- Enable prompt slot reuse on compatible SSH servers and configurable local llama.cpp launches
 - Run conversation analysis with the selected workspace profiles and stream traces to the inspector
 - Recover input timing only from confirmed visible echoes and drop it on private timelines
 - Exercise goal navigation, window sizes and scoring in Chromium

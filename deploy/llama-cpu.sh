@@ -12,6 +12,12 @@ case "$1" in
 esac
 runner=()
 if command -v background-run >/dev/null; then runner=(background-run); fi
+cache=()
+if [[ -n ${AUTODOCS_SLOT_DIR:-} ]]; then
+    umask 077
+    mkdir -p -- "$AUTODOCS_SLOT_DIR/$1"
+    cache=(--slot-save-path "$AUTODOCS_SLOT_DIR/$1/")
+fi
 exec "${runner[@]}" "${LLAMA_SERVER:-llama-server}" --host 127.0.0.1 --port "${PORT:-$port}" \
-  --model "$2" --alias "$alias" --ctx-size "${AUTODOCS_CONTEXT_TOKENS:-8192}" --parallel 1 \
+  --model "$2" --alias "$alias" --ctx-size "${AUTODOCS_CONTEXT_TOKENS:-8192}" --parallel 1 "${cache[@]}" \
   --threads "${AUTODOCS_MODEL_THREADS:-4}" --n-gpu-layers 0 --jinja
