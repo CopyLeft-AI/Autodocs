@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from itertools import groupby
 from typing import Dict, List, Optional, Sequence, Tuple
 
+from hidden_input import HIDDEN
 from parser0 import KEY_NAME_RE
 
 ELEMENT_RE = re.compile(r"<(user_input|system_output)\b[^>]*?(?:/>|>(.*?)</\1>)", re.DOTALL)
@@ -199,7 +200,10 @@ def read_lines(elements: Sequence[str]) -> List[Line]:
     lines = _join_unread(lines)
     for line in lines:
         if line.person:
-            line.text = _REPEATED_KEY.sub(lambda keys: f"[{keys[1]} x{len(keys[0]) // (len(keys[1]) + 2)}]", line.text)
+            # How long a hidden text is, is part of the secret.
+            line.text = _REPEATED_KEY.sub(
+                lambda keys: HIDDEN if keys[1] == HIDDEN[1:-1] else f"[{keys[1]} x{len(keys[0]) // (len(keys[1]) + 2)}]", line.text,
+            )
     return lines
 
 

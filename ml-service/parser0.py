@@ -11,6 +11,7 @@ import xml.dom.minidom
 import xml.etree.ElementTree as ET
 from typing import Optional
 
+from hidden_input import HIDDEN, HiddenInput
 from input_line import InputLine
 from screen import Screen
 
@@ -32,7 +33,7 @@ CSI_NUMBERS = {
 MODIFIERS = {"2": "Shift+", "3": "Alt+", "5": "Ctrl+", "6": "Ctrl+Shift+"}
 # The names name_keys() writes.
 KEY_NAME_RE = re.compile(
-    r"\[(?:(?:Ctrl\+|Alt\+|Shift\+)+(?:\w+|\S)|Esc|Tab|Backspace|"
+    r"\[(?:(?:Ctrl\+|Alt\+|Shift\+)+(?:\w+|\S)|Esc|Tab|Backspace|Hidden|"
     + "|".join(sorted({*CSI_LETTERS.values(), *CSI_NUMBERS.values(), "F3"}, key=len, reverse=True)) + r")\]"
 )
 INVALID_XML_RE = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F]")
@@ -74,6 +75,17 @@ def name_keys(content: str) -> str:
     return SPECIAL_KEY_RE.sub(_name_key, content)
 
 
+def hide_text(content: str) -> str:
+    """Like name_keys(), but with [Hidden] for everything that is text."""
+    result, end = "", 0
+    for match in [*SPECIAL_KEY_RE.finditer(content), None]:
+        text = content[end:match.start() if match else None]
+        letters = text.rstrip("\r\n")
+        result += (HIDDEN if letters else "") + text[len(letters):] + (_name_key(match) if match else "")
+        end = match.end() if match else end
+    return result
+
+
 def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool = False) -> ET.Element:
     """Parse asciinema .cast lines (JSON header + one JSON array per event).
 
@@ -88,16 +100,20 @@ def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool
     typed = ""  # Since the last Enter, to recognise its echo.
     unfinished = ""
     output: list[tuple[ET.Element, str, float]] = []  # Since the last key.
+    hidden = HiddenInput()
 
-    def draw() -> None:
+    def draw(last: bool = False) -> None:
         """Give the output since the last key the text that stood on the screen in the end."""
         if not output:
+            hidden.output("", [], None, last)
             return
         nonlocal unfinished
         screen = Screen(typed, unfinished)
         for piece, (_, text, time) in enumerate(output):
             screen.write(piece, text, time)
-        for (element, _, _), text in zip(output, screen.texts(len(output))):
+        raw = CONTROL_CODE_RE.sub("", "".join(text for _, text, _ in output))
+        shown = hidden.output(raw, screen.texts(len(output)), input_line.prompt, last)
+        for (element, _, _), text in zip(output, shown):
             element.text = remove_invalid_xml_chars(text)
         unfinished = screen.unfinished
         output.clear()
@@ -151,9 +167,12 @@ def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool
                 if last_key is None or (last_key.text or "").endswith(("\n", "\r")):
                     typed = ""
                 input_line.key(content)
-                typed += SPECIAL_KEY_RE.sub("", PASTE_MARK_RE.sub("", content))
+                keys = PASTE_MARK_RE.sub("", content)
+                letters = SPECIAL_KEY_RE.sub("", keys)
+                typed += letters
                 last_key = elem
-                content = name_keys(PASTE_MARK_RE.sub("", content))
+                hidden.key(elem, remove_invalid_xml_chars(hide_text(keys)), letters, keys, input_line.full_screen)
+                content = name_keys(keys)
         elif event_type == "o":
             elem = ET.SubElement(root, "system_output")
             if strip_controls:
@@ -169,7 +188,7 @@ def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool
 
     if root is None:
         raise ValueError("Empty or headerless recording")
-    draw()
+    draw(last=True)
 
     return root
 

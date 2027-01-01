@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- A hidden password is one input, and no model sees it
 - The inference log tells each thing once, and the estimate knows slow labels
 - Keep the fixed text of the prompts in slot files of llama.cpp
 - Long pauses and long commands no longer hide what happened

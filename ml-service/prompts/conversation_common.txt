@@ -6,6 +6,7 @@ This is done in two steps. First, the recording is split into segments. Then, ea
 - The recording is XML in chronological order. `<user_input>` is what the person did, `<system_output>` is what a program showed.
 - Keys that the person typed one after another stand together in one `<user_input>`. Programs repeat the typed keys on the screen; these echoes are left out.
 - Special keys stand in square brackets, for example [Tab], [Up] or [Ctrl+C]. [Enter] finishes an input. [Backspace] deletes the character before it, and [Backspace x3] is three times this key.
+- [Hidden] is text that the person typed and the program did not show, for example a password. Say only what it is for, such as "enter the password".
 - After [Tab] or [Up] the program itself writes into the input line. This text stands in curly brackets: `nmc[Tab]{li }` gives `nmcli `.
 - `{^[[A}` after a key means that no program read it: nothing happened.
 - Everything that a program shows between two inputs of the person stands together, as it was on the screen in the end. If the program then waits for the person, the row in which it waits stands in a `<system_output>` of its own, for example a prompt or a question.
