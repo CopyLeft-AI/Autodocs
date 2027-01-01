@@ -373,6 +373,22 @@ class JobStore:
                 limit=limit,
             )
 
+    async def find_inference_traces(
+        self,
+        job_id: str,
+        *,
+        step: str,
+        index: int | None,
+        offset: int,
+        limit: int,
+    ) -> dict[str, object]:
+        """Internal-only look at the traces of a job that may still be running."""
+        async with self._lock:
+            self._load(job_id)
+            return self._inference_traces.find(
+                job_id, step=step, index=index, offset=offset, limit=limit
+            )
+
     async def read_finalized_inference_trace_batch(
         self,
         job_id: str,
