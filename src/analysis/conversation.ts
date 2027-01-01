@@ -23,7 +23,7 @@ export function conversation(data:unknown,s:Session,fallback:string,scrub:Scrubb
     const marks=new Map(rows.flatMap(r=>r.marks??[])),outcomes=new Map(rows.flatMap(r=>r.outcomes??[]))
     const author=scrub.text(models?.annotate.model??fallback)
     function make(row:z.infer<typeof item>,start:number,end:number):Note{
-        requireThat(row.summary?.trim(),'Missing event description')
+        requireThat(row.summary&&row.summary.trim(),'Missing event description')
         requireThat(0<=start&&start<=end&&end<=s.duration+0.001,'Hosted response lies outside this recording')
         const note=annotation('',Math.min(s.duration,start),Math.min(s.duration,end),scrub.text(row.summary))
         note.author=note.model=author

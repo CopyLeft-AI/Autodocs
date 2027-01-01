@@ -12,7 +12,7 @@
     <template v-else-if="!disabled">
       <label>Endpoint URL<InputText type="url" :model-value="m.url" @update:model-value="edit_url" :placeholder="endpoints[m.provider]" :aria-invalid="!endpoint"/></label>
       <div v-if="m.provider==='legacy'" class="actions">
-        <Button class="quiet" label="Conversation service" @click="edit_url(new URL('/jobs',endpoint?.href||endpoints.legacy).href)"/>
+        <Button class="quiet" label="Conversation service" @click="useConversation"/>
         <small>Use /jobs for live results. The service chooses both models from its config file.</small>
       </div>
       <div class="destination" aria-live="polite">
@@ -60,6 +60,7 @@ const endpoint=computed(()=>valid_endpoint(m.value.url))
 const destination=computed(()=>request_url(m.value,stage.value).href)
 
 /** Clear both the pending credential and its saved indicator before change bubbles to autosave. */
+function useConversation():void{edit_url(new URL("/jobs",endpoint.value?.href??endpoints.legacy).href);emit("save")}
 function edit_url(value:string|undefined):void{
     const url=value?.trim()??''
     if(url===m.value.url)return

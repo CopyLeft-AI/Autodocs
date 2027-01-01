@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Validate the hosted summary and save the selected conversation endpoint immediately
 - Distinguish goals, errors, repairs and command outcomes in the tree
 - Count steps and errors by program without double-counting goals
 - Explore nested goals and terminal events with Julia’s session graph layout
@@ -74,6 +75,7 @@ All notable changes to this project are documented here, following
 ## Previous implementation before the rewrite
 
 ### Added
+- Validate the hosted summary and save the selected conversation endpoint immediately
 - Distinguish goals, errors, repairs and command outcomes in the tree
 - Count steps and errors by program without double-counting goals
 - Explore nested goals and terminal events with Julia’s session graph layout
