@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Use the local AutoDocs server by default when starting the terminal game
 - Zoom around the pointer and step between event boundaries in the tree
 - Use locked Compose builds and readiness, backup and host checks for the Vue workspace
 - Legacy deployment · add read-only host package preparation plan
@@ -96,6 +97,7 @@ All notable changes to this project are documented here, following
 ## Previous implementation before the rewrite
 
 ### Added
+- Use the local AutoDocs server by default when starting the terminal game
 - Zoom around the pointer and step between event boundaries in the tree
 - Use locked Compose builds and readiness, backup and host checks for the Vue workspace
 - Include the isolated conversation worker and its prompt files in container builds
