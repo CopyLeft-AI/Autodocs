@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Expose conversation setup, verification commands and settings in the analysis dialog
 - Use the local AutoDocs server by default when starting the terminal game
 - Zoom around the pointer and step between event boundaries in the tree
 - Use locked Compose builds and readiness, backup and host checks for the Vue workspace
@@ -97,6 +98,7 @@ All notable changes to this project are documented here, following
 ## Previous implementation before the rewrite
 
 ### Added
+- Expose conversation setup, verification commands and settings in the analysis dialog
 - Use the local AutoDocs server by default when starting the terminal game
 - Zoom around the pointer and step between event boundaries in the tree
 - Use locked Compose builds and readiness, backup and host checks for the Vue workspace

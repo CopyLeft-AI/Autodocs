@@ -11,7 +11,7 @@ const model=object({provider:{type:'string',enum:['rules','ollama','llamacpp','c
     ssh:object({host:str,port:num,user:str,auth:{type:'string',enum:['agent','password','key']},secret:credentials,engine:{type:'string',enum:['ollama','llamacpp']},gguf:str}),
     model:str,url:str,key:credentials,revision:str,alternatives:array(),context:num,output:num,thinking:num,threads:num,local:yes,
     temperature:num,attempts:num,timeout:num,effort:str,raw:yes,inputPrice:num,outputPrice:num})
-const configuration={boundaries:model,annotate:model,profiles:array(object({id:str,name:str,stage:str,model})),localRequests:num,requests:num,concurrency:num,
+const configuration={promptStyle:{type:'string',enum:['trained','conversation']},boundaries:model,annotate:model,profiles:array(object({id:str,name:str,stage:str,model})),localRequests:num,requests:num,concurrency:num,
     sharedPrefix:yes,keepTraces:yes,allowCloud:yes,allowOriginal:yes,terms:array(),summaryWordLimit:num,maxRetries:num,traceHours:num}
 const legacy={title:str,content:str,durationSeconds:num,jobId:str,analyze:yes,rules:yes}
 const clip={start:num,end:num,days:num,revision,purpose:str}

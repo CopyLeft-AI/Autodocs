@@ -4,6 +4,9 @@
   "type": "module",
   "version": "0.1.0",
   "scripts": {
+    "setup:conversation": "python3 -m venv ml-service/.venv && ml-service/.venv/bin/python -m pip install -r ml-service/requirements.txt",
+    "check:conversation": "bun scripts/check-conversation.ts",
+    "check:conversation-model": "bun scripts/check-conversation-model.ts",
     "dev": "bun --hot src/api/dev-server.ts",
     "build": "bunx --bun vite build",
     "start": "bun src/api/server.ts",

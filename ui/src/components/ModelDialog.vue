@@ -19,6 +19,7 @@
         </label>
         <small>{{model(stage).provider}} · {{model(stage).local?'On this server':'Remote provider'}} · {{model(stage).context}} tokens of context</small>
     </div>
+    <small v-if="canReadConversation&&options.promptStyle==='conversation'">Server setup · <code>bun run setup:conversation</code></small>
     <label v-if="canReadConversation">How models read recordings
         <select v-model="options.promptStyle"><option value="trained">Sliding windows</option><option value="conversation">Conversation · events, goals and outcomes</option></select>
     </label>
@@ -31,7 +32,7 @@
     </details>
     <p class="bad" v-if="blocked">Remote calls require permission in workspace settings and this recording’s Details.</p>
     <Button label="Run selected models" class="primary" :disabled="busy||blocked" @click="begin(false)"/>
-    <RouterLink to="/settings">Model settings</RouterLink>
+    <RouterLink to="/settings?tab=analysis">Model settings</RouterLink>
  </div>
 </Dialog>
 </template>
