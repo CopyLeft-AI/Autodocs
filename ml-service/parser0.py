@@ -18,6 +18,21 @@ CONTROL_CODE_RE = re.compile(
 UNFINISHED_CODE_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]{0,1000}\x1b?|[ -/]*)$")
 # A terminal puts these around text that was pasted.
 PASTE_MARK_RE = re.compile(r"\x1b\[20[01]~")
+# What a terminal sends for keys that are no text.
+SPECIAL_KEY_RE = re.compile(r"\x1bO[ -~]|" + CONTROL_CODE_RE.pattern + r"|\x1b[ -~]|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|^\t+$")
+CSI_KEY_RE = re.compile(r"\x1b(?:\[(?:(\d+)(?:;(\d+))?)?|O)([A-Za-z~])")
+CSI_LETTERS = {"A": "Up", "B": "Down", "C": "Right", "D": "Left", "H": "Home", "F": "End", "P": "F1", "Q": "F2", "S": "F4"}
+CSI_NUMBERS = {
+    "1": "Home", "2": "Insert", "3": "Delete", "4": "End", "5": "PageUp", "6": "PageDown", "7": "Home", "8": "End",
+    "11": "F1", "12": "F2", "13": "F3", "14": "F4", "15": "F5", "17": "F6", "18": "F7", "19": "F8", "20": "F9",
+    "21": "F10", "23": "F11", "24": "F12",
+}
+MODIFIERS = {"2": "Shift+", "3": "Alt+", "5": "Ctrl+", "6": "Ctrl+Shift+"}
+# The names name_keys() writes.
+KEY_NAME_RE = re.compile(
+    r"\[(?:(?:Ctrl\+|Alt\+|Shift\+)+(?:\w+|\S)|Esc|Tab|Backspace|"
+    + "|".join(sorted({*CSI_LETTERS.values(), *CSI_NUMBERS.values(), "F3"}, key=len, reverse=True)) + r")\]"
+)
 INVALID_XML_RE = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F]")
 
 
@@ -25,11 +40,43 @@ def remove_invalid_xml_chars(s: str) -> str:
     return INVALID_XML_RE.sub("", s)
 
 
+def _name_key(match: re.Match) -> str:
+    code = match.group()
+    if code.startswith("\t"):
+        return "[Tab]" * len(code)
+    if code == "\x7f":
+        return "[Backspace]"
+    if code == "\x1b":
+        return "[Esc]"
+    if len(code) == 1:
+        return f"[Ctrl+{chr(ord(code) + 64)}]"
+    if code == "\x1b[Z":
+        return "[Shift+Tab]"
+    key = CSI_KEY_RE.fullmatch(code)
+    if key:
+        number, modifier, letter = key.groups()
+        if code == "\x1bOR":
+            return "[F3]"
+        name = CSI_NUMBERS.get(number) if letter == "~" else CSI_LETTERS.get(letter)
+        return f"[{MODIFIERS.get(modifier, '')}{name}]" if name else ""
+    if len(code) == 2:
+        return f"[Alt+{code[1]}]"
+    return ""  # Not a key: the terminal itself answers a program this way.
+
+
+def name_keys(content: str) -> str:
+    """Write keys that are no text by their name, for example [Up] or [Ctrl+C].
+
+    Without this, only an unreadable rest of them is left ("[A") or nothing.
+    """
+    return SPECIAL_KEY_RE.sub(_name_key, content)
+
+
 def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool = False) -> ET.Element:
     """Parse asciinema .cast lines (JSON header + one JSON array per event).
 
-    `strip_controls` leaves out the codes a terminal never shows as text. The
-    default only loses their first character, as the trained Model 0 expects.
+    `strip_controls` leaves out the codes a terminal never shows as text, and
+    gives special keys a name. The default only loses their first character, as the trained Model 0 expects.
     There is one element per event either way.
     """
     root = None
@@ -79,7 +126,7 @@ def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool
         if event_type == "i":
             elem = ET.SubElement(root, "user_input")
             if strip_controls:
-                content = PASTE_MARK_RE.sub("", content)
+                content = name_keys(PASTE_MARK_RE.sub("", content))
         elif event_type == "o":
             elem = ET.SubElement(root, "system_output")
             if strip_controls:

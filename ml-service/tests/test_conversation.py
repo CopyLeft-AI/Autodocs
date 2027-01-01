@@ -263,11 +263,52 @@ def event_of(*keys):
     (["[", "A", "]", "\r"], "[A]"),
     (["l", "s", "\x15", "p", "s", "\r"], None),
     (["l", "x", "\b", "s", "\r"], None),
+    ("nslo\x7f\x7f\x7f\x7f\x7fip addr\r", "ip addr"),
+    (["c", "d", "\x03"], None),
     (["\r"], None),
     ([], None),
 ])
 def test_typed_text_is_joined_only_when_it_is_certain(keys, text):
     assert conversation.typed_text(event_of(*keys)) == text
+
+
+@pytest.mark.parametrize("sent, shown", [
+    ("\x7f", "[Backspace]"), ("\x1b[A", "[Up]"), ("\x1bOB", "[Down]"), ("\x1b[1;5C", "[Ctrl+Right]"), ("\x1b[3~", "[Delete]"),
+    ("\x1b[15~", "[F5]"), ("\x1bOP", "[F1]"), ("\x1b[Z", "[Shift+Tab]"), ("\t", "[Tab]"), ("\x03", "[Ctrl+C]"), ("\x1b", "[Esc]"),
+    ("\x1bb", "[Alt+b]"), ("\x1d", "[Ctrl+]]"), ("\x1b[A\x1b[A", "[Up][Up]"), ("a\x7f", "a[Backspace]"),
+    ("[A", "[A"), ("a\tb", "a\tb"), ("\x1b[200~a\x1b[201~", "a"),
+    # Answers of the terminal to a program are no keys.
+    ("\x1b[24;80R", ""), ("\x1b[?62;c", ""), ("\x1b]11;rgb:0000/0000/0000\x07", ""),
+])
+def test_special_keys_have_names(sent, shown):
+    assert parser0.name_keys(parser0.PASTE_MARK_RE.sub("", sent)) == shown
+    if "[" in shown and shown != "[A":
+        assert "".join(parser0.KEY_NAME_RE.findall(shown)) == shown.removeprefix("a")
+
+
+def test_names_of_keys_are_only_for_the_conversation_style():
+    lines = ['{"version": 2}', json.dumps([0.1, "i", "\x1b[A"]), json.dumps([0.2, "i", "\x03"])]
+    assert [e.text for e in parser0.parse_recording(lines, strip_controls=True)] == ["[Up]", "[Ctrl+C]"]
+    assert [e.text for e in parser0.parse_recording(lines)] == ["[A", ""]
+
+
+def test_the_example_for_model_0_is_correct():
+    """Every line of the answer names a line that begins with its text."""
+    example = conversation.prompt_text("model0").partition("### EXAMPLE OF A WHOLE RECORDING\n")[2]
+    lines_part, _, answer = example.partition("### CORRECT ANSWER FOR THIS EXAMPLE\n")
+    elements = re.findall(r'<(\w+) line="(\d+)">(.*?)</\1>', lines_part, re.S)
+    position = {int(number): i for i, (_, number, _) in enumerate(elements)}
+    named = re.findall(r'^[^"]+: "(.*)" on line (\d+)$', answer, re.M)
+    assert len(named) == len(answer.splitlines()) == 14
+    for text, number in named:
+        kind, _, content = elements[position[int(number)]]
+        if kind == "system_output":
+            assert content.startswith(text)
+            continue
+        rest = elements[position[int(number)]:]
+        keys = [c for k, _, c in rest[: next(i for i, (_, _, c) in enumerate(rest) if c == "\n")] if k == "user_input"]
+        event = "".join(f"<user_input>{key}</user_input>" for key in keys)
+        assert (conversation.typed_text(event) or elements[position[int(number)] + 1][2]) == text
 
 
 def test_model_1_gets_the_typed_text():
