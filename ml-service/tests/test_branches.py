@@ -32,7 +32,7 @@ def event(*parts):
 
 
 def leaves(count):
-    return [branches.Step(i, i, f'program "text {i}" - Description {i}') for i in range(count)]
+    return [branches.Step(i, i, f'program "text {i}"', f"Description {i}") for i in range(count)]
 
 
 def numbers(prompt):
@@ -63,18 +63,19 @@ def find(steps, answer, monkeypatch, **changes):
 
 
 def test_a_command_typed_in_pieces_is_one_branch_and_becomes_part_of_a_bigger_one(monkeypatch):
-    steps = [
-        branches.leaf_step(0, event(("o", "$ ")), "Wait"),
-        branches.leaf_step(1, event(*[("i", k) for k in "ip an"]), 'Type "ip an"'),
-        branches.leaf_step(2, event(("i", "[Backspace]")), "Delete the n"),
-        branches.leaf_step(3, event(*[("i", k) for k in "ddr\n"]), 'Type "ddr"'),
-        branches.leaf_step(4, event(("o", "\n1: lo: &lt;UP&gt;\n")), "Show the interfaces"),
+    events = [
+        branches.Event(0, event(("o", "$ ")), 0, "Wait"),
+        branches.Event(1, event(*[("i", k) for k in "ip an"]), 0, 'Type "ip an"'),
+        branches.Event(2, event(("i", "[Backspace]")), 0, "Delete the n"),
+        branches.Event(3, event(*[("i", k) for k in "ddr\n"]), 0, 'Type "ddr"'),
+        branches.Event(4, event(("o", "\n1: lo: &lt;UP&gt;\n")), 0, "Show the interfaces"),
     ]
+    steps = branches.leaf_steps(events)
     answers = iter(['Enter the command "ip addr": 102 to 104', "Check the network: 102 to 103", "none"])
     found, asked = find(steps, lambda _: next(answers, "none"), monkeypatch)
     assert [(b.first, b.last, b.summary, b.idx) for b in found] == [
         (1, 3, 'Enter the command "ip addr"', 100), (1, 4, "Check the network", 101)]
-    assert '104. person "ddr[Enter]" - Type "ddr"' in asked[0][0] and '105. program "1: lo: <UP>"' in asked[0][0]
+    assert '104. person "ddr[Enter]" - Type "ddr" (steps 102 to 104 are one input: "ip addr")\n' in asked[0][0] and '105. program "1: lo: <UP>"' in asked[0][0]
     assert '102. group - Enter the command "ip addr"\n103. program' in asked[1][0]
     assert not any(step.allow_thinking for _, step in asked)
 
@@ -82,7 +83,7 @@ def test_a_command_typed_in_pieces_is_one_branch_and_becomes_part_of_a_bigger_on
 def test_smaller_groups_are_looked_for_inside_a_big_one(monkeypatch):
     # What the real model does: it names whole tasks at once.
     def answer(prompt):
-        within = re.search(r"already one group: (.*)", prompt)
+        within = re.search(r"already one group: (.*)", prompt.rpartition("### STEPS, number ")[2])
         if within is None:
             return "none" if grouped(prompt) else "Check the network: 101 to 104\nSet up the wifi: 106 to 111"
         return {
@@ -107,7 +108,7 @@ def test_smaller_groups_are_looked_for_inside_a_big_one(monkeypatch):
 
 def test_a_model_that_never_stops_looking_inside_is_stopped(monkeypatch):
     def answer(prompt):
-        if "already one group" not in prompt:
+        if "already one group" not in prompt.rpartition("### STEPS, number ")[2]:
             return "none" if grouped(prompt) else "All: 101 to 130"
         return f"Less: 101 to {numbers(prompt)[-1] - 1}"
 
@@ -190,23 +191,32 @@ def test_an_answer_that_is_cut_off_is_continued(monkeypatch):
 
 
 def test_long_texts_are_cut_and_repeated_keys_counted():
-    line = branches.leaf_step(0, event(*[("i", "[Backspace]")] * 7, ("o", "x")), "Delete").line
-    assert line == 'person "[Backspace x7]" - Delete'
-    long = branches.leaf_step(0, event(*[("i", k) for k in "a" * 300 + "\n"]), "Paste").line
-    assert len(long) < 100 and '[Enter]" - Paste' in long
+    line = branches.leaf_step(0, event(*[("i", "[Backspace]")] * 7, ("o", "x")), "Delete").act
+    assert line == 'person "[Backspace x7]"'
+    long = branches.leaf_step(0, event(*[("i", k) for k in "a" * 300 + "\n"]), "Paste").act
+    assert len(long) < 100 and long.endswith('[Enter]"')
 
 
 def test_the_examples_in_the_prompt_are_read_as_written():
     text = conversation.prompt_text("branches")
     examples = re.findall(r"### EXAMPLE \d\n(.*?)\n\nAnswer:\n(.*?)(?:\n\n|\Z)", text, re.S)
-    assert len(examples) == 3
+    assert len(examples) == 4
     groups = []
     for steps, answer in examples:
-        count = len(steps.splitlines())
+        count = len(re.findall(r"^\d+\. ", steps, re.M))
         moved = re.sub(r"(\d+) to (\d+)$", lambda m: f"{int(m[1]) + 100} to {int(m[2]) + 100}", answer, flags=re.M)
         groups.append([(a, b) for a, b, _ in branches.read_groups(moved, count)])
         assert len(groups[-1]) == len(answer.splitlines())
-    assert groups == [[(1, 3), (6, 7)], [(1, 2), (4, 5)], [(1, 3)]]
+    assert groups == [[(1, 3), (6, 7)], [(1, 2), (4, 5)], [(1, 3)], [(0, 2)]]
+
+
+def test_an_input_with_unknown_text_is_still_marked_as_one():
+    keys = [["[Up]"], ["[Backspace]"] * 3, ["[Left]"], ["u", "p", "\n"]]
+    events = [branches.Event(n, event(*[("i", key) for key in part]), 0, f"part {n}") for n, part in enumerate(keys)]
+    steps = branches.leaf_steps(events)
+    assert branches.build_group_prompt(steps).count("(steps 101 to 104 are one input)") == 1
+    # The first part is not in this list, so there is no number to name.
+    assert "are one input" not in branches.build_group_prompt(steps[1:]).rpartition("### STEPS, number ")[2]
 
 
 def run_job(tmp_path, monkeypatch, group_response):

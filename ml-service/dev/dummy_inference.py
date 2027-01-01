@@ -75,13 +75,17 @@ def model0_answer(prompt: str) -> str:
 def split_answer(prompt: str) -> str:
     """Prompt style "conversation": name every segment of the recording."""
     recording = prompt.rpartition("### RECORDING, line ")[2]
-    segments, typing, previous = [], False, ""
+    segments, doing, previous = [], "", ""
     for kind, line, text in re.findall(r'<(user_input|system_output) line="(\d+)">(.*?)</\1>', recording, re.S):
         if kind == "user_input":
-            if text == "\n":
-                typing = False
-            elif not typing:
-                typing = True
+            action = text if text in ("[Backspace]", "[Up]", "[Left]") else "types"
+            if text == "[Ctrl+C]":
+                segments.append((line, "the person interrupts", text))
+                doing = "interrupt"
+            elif text == "\n":
+                doing = ""
+            elif doing != action:
+                doing = action
                 segments.append((line, "the person enters something", text))
         elif previous != "user_input" and text.strip():
             segments.append((line, "a program says something", text.split("\n")[0]))

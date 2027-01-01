@@ -1,15 +1,16 @@
 ### YOUR TASK: SPLIT THE RECORDING
 The section "### RECORDING" at the end contains a whole recording. Read it from beginning to end and list every segment in order.
 
-Write one line for each segment and nothing else: in a few words of your own, what the person wants or what the program tells, then the text of the segment in quotes, and then the number of its first line. The text is the full input of the person, or the first words that the program shows. After the text, find the line that contains the beginning of this text and copy its number. For an input of the person, this is the line of the first key, not of the last key.
+Write one line for each segment and nothing else: in a few words of your own, what the person does or what the program tells, then the text of the segment in quotes, and then the number of its first line. The text is what the person types in this segment, or the first words that the program shows. For a special key write its name once, also if it is pressed several times. After the text, find the line that contains the beginning of this text and copy its number. For the person, this is the line of the first key, not of the last key.
 
-- List what the person enters only once, at the line of its first key, with the complete text as it is when the input is finished. Never list its other keys, their echoes, or Enter.
-- An echo belongs to the input of the person. Never write that a program shows or repeats what the person enters.
-- Never write that the person types more or that a program shows more. That is no new segment, it belongs to the segment before it. Leave it out.
+- Never list single keys of the same segment: keys typed one after another are one line of your answer, and [Backspace] several times is one line. Never list echoes. List Enter only if the person presses nothing else for this input.
+- Copy errors exactly as they were typed. The next segments show how they were repaired.
+- An echo belongs to the keys of the person. Never write that a program shows or repeats what the person enters.
+- Never write that a program shows more. That is no new segment, it belongs to the segment before it. Leave it out.
 - A program can say nothing after an input. Then the next segment follows directly.
 - Copy each line number exactly from the recording. The first and the last line number stand in the heading "### RECORDING".
 - Continue until the last line of the recording. Then stop.
-- If you think before you answer, think briefly. Do not repeat the recording line by line. Look only for the places where an input is finished and where a program begins to speak.
+- If you think before you answer, think briefly. Do not repeat the recording line by line. Look only for the places where the person begins to do something else and where a program begins to speak.
 
 ### EXAMPLE OF A WHOLE RECORDING
 <system_output line="1">demo@faiserver:~$ </system_output>
@@ -108,23 +109,29 @@ Write one line for each segment and nothing else: in a few words of your own, wh
 <system_output line="81">calc> q</system_output>
 <user_input line="82">u</user_input>
 <system_output line="83">calc> qu</system_output>
-<user_input line="84">i</user_input>
-<system_output line="85">calc> qui</system_output>
-<user_input line="86">t</user_input>
-<system_output line="87">calc> quit</system_output>
-<user_input line="88">
+<user_input line="84">t</user_input>
+<system_output line="85">calc> qut</system_output>
+<user_input line="86">[Backspace]</user_input>
+<system_output line="87">calc> qu</system_output>
+<user_input line="88">i</user_input>
+<system_output line="89">calc> qui</system_output>
+<user_input line="90">t</user_input>
+<system_output line="91">calc> quit</system_output>
+<user_input line="92">
 </user_input>
-<system_output line="89">
+<system_output line="93">
 
 </system_output>
-<system_output line="90">demo@faiserver:~$ </system_output>
+<system_output line="94">demo@faiserver:~$ </system_output>
 
 ### CORRECT ANSWER FOR THIS EXAMPLE
 the shell waits: "demo@faiserver:~$" on line 1
-the person searches a log file for disk problems: "grep disk app.log" on line 2
+the person types a wrong command: "cat" on line 2
+the person deletes it: "[Backspace]" on line 8
+the person searches a log file for disk problems: "grep disk app.log" on line 14
 the program finds two lines: "error: disk full" on line 50
 the shell waits again: "demo@faiserver:~$" on line 52
-the person repeats the search: "grep disk app.log" on line 53
+the person brings back the search and starts it again: "[Up]" on line 53
 the program finds one line: "error: disk slow" on line 57
 the shell waits again: "demo@faiserver:~$" on line 58
 the person starts a calculator: "calc" on line 59
@@ -132,5 +139,7 @@ the calculator waits: "calc>" on line 69
 the person asks for a calculation: "3*4" on line 70
 the calculator answers: "12" on line 78
 the calculator waits again: "calc>" on line 79
-the person leaves the calculator: "quit" on line 80
-the shell waits again: "demo@faiserver:~$" on line 90
+the person begins to type quit, with an error: "qut" on line 80
+the person deletes the wrong key: "[Backspace]" on line 86
+the person finishes the word and leaves the calculator: "it" on line 88
+the shell waits again: "demo@faiserver:~$" on line 94

@@ -371,10 +371,7 @@ class JobRunner:
 
         The events took hours to describe; they are kept when this last step fails.
         """
-        leaves = [
-            branches.leaf_step(event.idx, event.prompt_xml or event.xml, event.summary_xml)
-            for event in events if event.summary_xml is not None
-        ]
+        leaves = branches.leaf_steps(events)
         count = 0
 
         async def report(purpose: str) -> None:

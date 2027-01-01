@@ -24,10 +24,11 @@ from lxml import etree
 from config import StepConfig
 from context_window import context_tokens, estimate_tokens
 from conversation import (
-    ANSWER_TOKENS, FIRST_LINE, TEMPLATE_TOKENS, _is_too_long, complete, prompt_text,
+    ANSWER_TOKENS, FIRST_LINE, TEMPLATE_TOKENS, _is_too_long, complete, finishes_input, prompt_text, shorten, typed_text,
 )
 from inference_retry import InferenceTarget, inference_target, run_inference, subject
 from llamacpp_chat import AnswerTooLong
+from model1 import Event, input_before, input_start
 
 # The models find a few levels. This only stops one that never says "none", in
 # each direction.
@@ -49,7 +50,12 @@ class Step:
 
     first: int  # Leaves, both included.
     last: int
-    line: str
+    act: str
+    summary: str
+    # Only at the end of an input that has several steps: its first leaf, and the
+    # whole text where that is certain.
+    input_from: Optional[int] = None
+    finished: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -61,8 +67,9 @@ class Branch:
     idx: int
 
 
-def leaf_step(position: int, event_xml: str, summary: str) -> Step:
-    """A leaf as the model reads it: who acts, how the text begins, the description."""
+def leaf_step(position: int, event_xml: str, summary: str, input_from: Optional[int] = None, finished: Optional[str] = None) -> Step:
+    """A leaf as the model reads it: who acts, how the text begins, the description.
+    """
     typed, shown = [], []
     for element in etree.fromstring(event_xml).iter("user_input", "system_output"):
         (typed if element.tag == "user_input" else shown).append(html.unescape(element.text or ""))
@@ -77,12 +84,34 @@ def leaf_step(position: int, event_xml: str, summary: str) -> Step:
     if len(text) > TEXT_CHARS:
         # The end of an input says whether it is finished.
         text = f"{text[:TEXT_CHARS - 20]}...{text[-17:]}" if who == "person" else f"{text[:TEXT_CHARS - 3]}..."
-    return Step(position, position, f'{who} "{text}" - {summary}')
+    return Step(position, position, f'{who} "{text}"', summary, input_from, finished)
+
+
+def leaf_steps(events: Sequence[Event]) -> List[Step]:
+    """The steps for all events that have a label."""
+    steps = []
+    for idx, event in enumerate(events):
+        if event.summary_xml is None:
+            continue
+        xml = event.prompt_xml or event.xml
+        begin = input_start(events, idx)
+        if begin < idx and finishes_input(xml):
+            steps.append(leaf_step(idx, xml, event.summary_xml, begin, typed_text(input_before(events, idx) + xml)))
+        else:
+            steps.append(leaf_step(idx, xml, event.summary_xml))
+    return steps
 
 
 def build_group_prompt(steps: Sequence[Step], within: Optional[str] = None) -> str:
     """Ask for groups of these steps; `within` names the group that holds all of them."""
-    lines = [f"{FIRST_LINE + i}. {' '.join(step.line.split(chr(10)))}" for i, step in enumerate(steps)]
+    number = {step.first: FIRST_LINE + i for i, step in enumerate(steps)}
+    lines = []
+    for i, step in enumerate(steps):
+        line = f"{FIRST_LINE + i}. {step.act} - {step.summary}"
+        if step.input_from in number:
+            line += f" (steps {number[step.input_from]} to {FIRST_LINE + i} are one input"
+            line += f': "{shorten(step.finished, TEXT_CHARS)}")' if step.finished else ")"
+        lines.append(" ".join(line.split("\n")))
     heading = f"### STEPS, number {FIRST_LINE} to number {FIRST_LINE + len(steps) - 1}"
     parts = [prompt_text("branches"), "\n".join((heading, *lines))]
     if within is not None:
@@ -206,7 +235,7 @@ async def find_branches(
         position = 0
         async for begin, stop, branch in group(steps, None, f"Grouping {len(steps)} annotations, level {level}"):
             merged.extend(steps[position:begin])
-            merged.append(Step(branch.first, branch.last, f"group - {branch.summary}"))
+            merged.append(Step(branch.first, branch.last, "group", branch.summary))
             position = stop + 1
             inside.append((branch, steps[begin:position], 1))
             yield branch
