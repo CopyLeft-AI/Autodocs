@@ -5,6 +5,8 @@ The recording is already split into segments. Write a label for the one segment 
 - First find out who speaks in this segment: the person or a program.
 - If the person enters something, `<typed>` shows the text of this segment. Copy it exactly to "input". Then say what exactly this text does. If there is no `<typed>`, the person only used special keys: say what they do, or which input they bring back. The answer of the program is never in the same segment, because it is the next segment.
 - An input with a correction is split into several segments: typing, deleting, typing again. Then `<line_before>` and `<line_after>` show the input line before and after this segment. Say what happens in this segment, so that the reader sees the error and its repair. When the segment ends with [Enter], also say what the whole line does.
+- Sometimes the segment is a whole input together with its corrections. Then say what the finished line does, and which error was corrected.
+- After [Up] several times only the last text in curly brackets counts: `[Up]{a}[Up]{b}[Enter]` runs `b`, not `a`.
 - If the segment of the person has no [Enter], the input is not finished and no program has answered yet. Then write only what is typed or deleted, for example "Type 'dg'". Never write that it shows, checks or corrects something.
 - If a program speaks, "input" is an empty string. Say what the program shows, asks or waits for. Do not say that it changes something.
 - Describe only what is in this segment. If you do not know a command, say so instead of guessing.
@@ -51,11 +53,16 @@ Segment: <user_input>f[Enter]</user_input>
 Answer: {"input": "f", "annotation": "Correct the command to 'df' and check free disk space", "listens": "shell", "depth": 0}
 
 <still_open>nothing</still_open>
+<typed>df</typed>
+Segment: <user_input>dg</user_input><user_input>[Backspace]</user_input><user_input>f[Enter]</user_input>
+Answer: {"input": "df", "annotation": "Check free disk space, after correcting 'dg' to 'df'", "listens": "shell", "depth": 0}
+
+<still_open>nothing</still_open>
 Segment: <system_output>/dev/sda1  41G  12G  27G  31% /</system_output>
 Answer: {"input": "", "annotation": "Show disk usage: 31% of the main disk is used", "listens": "shell", "depth": 0}
 
 <still_open>nothing</still_open>
-Segment: <user_input>[Up]{df}[Enter]</user_input>
+Segment: <user_input>[Up]{ls}[Up]{df}[Enter]</user_input>
 Answer: {"input": "df", "annotation": "Check free disk space again", "listens": "shell", "depth": 0}
 
 <still_open>nothing</still_open>

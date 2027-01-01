@@ -201,13 +201,16 @@ visible: `ip an`, then Backspace, then `ddr` are three segments, because the
 person does something else each time. These are the leaves. For such a leaf
 Model 1 also reads the input line before and after it.
 
-When all leaves have a label, Model 1 gets their list and names groups of
-neighbours that do one thing together (`branches.py`). It is asked for whole tasks first, and then for
-smaller groups inside each group. This second list says which steps were one
-input, up to Enter; whether they become a group, and its name, is for the model
-to decide. So a branch can hold branches, for example a command, the
-command with its answer, and a whole task. There are no fixed kinds of
-branches.
+When all leaves have a label, the branches follow (`branches.py`). An input that
+was typed with corrections, from its first key to Enter, always is a branch:
+where it begins and ends is a fact of the recording. Model 1 describes what the
+finished line does.
+
+Then Model 1 gets the list of steps, in which such an input is one step, and
+names groups of neighbours that do one thing together: whole tasks first, and
+then smaller groups inside each group. Here only the model decides, and there
+are no fixed kinds. So a branch can hold branches, for example an input with its
+corrections, the command with its answer, and a whole task.
 
 In a result a branch is a line `{"idx", "branch": [first, last], "summary"}`
 after the events, with the `idx` of its first and last event. If this step

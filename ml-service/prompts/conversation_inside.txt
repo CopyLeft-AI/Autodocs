@@ -5,13 +5,11 @@ The section "### THE GROUP" names the big group. The section "### STEPS" lists e
 - "person": what somebody enters. Special keys stand in square brackets: [Backspace] deletes the character before it, [Backspace x3] is three times this key, [Up] brings back an old input, [Enter] finishes the input.
 - "program": what a program shows.
 - "group": several steps that you already put together.
-- "steps 2 to 4 are one input": the person needed these steps for one input, with errors and their repair. After the colon stands the finished input, if it is known.
 
 Write one line for each smaller group and nothing else: what its steps do together, in a few words, then the number of its first step and the number of its last step.
 
 ### RULES
-- A smaller group is two or more steps that follow each other directly and do one thing together. Find out from the steps what belongs together. For example: one input that was typed with corrections, a question of a program and the answer of the person, or a command and what the program shows for it.
-- If steps are marked as one input, look at them first. Describe what the finished input does, not which keys were used.
+- A smaller group is two or more steps that follow each other directly and do one thing together. Find out from the steps what belongs together. For example: a question of a program and the answer of the person, or a command and what the program shows for it.
 - Never write the big group again, and never put all steps into one group.
 - Groups do not overlap. A step that belongs to no smaller group is left out. A single step is no group: never write a line like "105 to 105".
 - Use only what is in the steps. Do not invent anything.
@@ -21,17 +19,15 @@ Write one line for each smaller group and nothing else: what its steps do togeth
 ### THE GROUP
 Find out why the disk reports errors
 
-1. person "gerp" - Type 'gerp'
-2. person "[Backspace x3]" - Delete the wrong 'erp'
-3. person "rep disk app.log[Enter]" - Correct the command to 'grep disk app.log' (steps 1 to 3 are one input: "grep disk app.log")
-4. program "error: disk full" - Show two disk errors
-5. program "demo@faiserver:~$" - Wait for the next command
-6. person "df -h[Enter]" - Check free disk space
-7. program "/dev/sda1 41G 40G 1G 98% /" - Show that the main disk is 98% full
+1. person "grep disk app.log[Enter]" - Search the log for the word disk
+2. program "error: disk full" - Show two disk errors
+3. program "demo@faiserver:~$" - Wait for the next command
+4. person "df -h[Enter]" - Check the free disk space
+5. program "/dev/sda1 41G 40G 1G 98% /" - Show that the main disk is 98% full
 
 Answer:
-Search the log for disk errors, after a typing error: 1 to 3
-Check the free disk space: 6 to 7
+Search the log for disk errors: 1 to 2
+Check the free disk space: 4 to 5
 
 ### EXAMPLE 2
 ### THE GROUP
@@ -50,11 +46,11 @@ Enter the full name: 4 to 5
 
 ### EXAMPLE 3
 ### THE GROUP
-Search the log for disk errors, after a typing error
+Search the log for disk errors
 
-1. person "gerp" - Type 'gerp'
-2. person "[Backspace x3]" - Delete the wrong 'erp'
-3. person "rep disk app.log[Enter]" - Correct the command to 'grep disk app.log' (steps 1 to 3 are one input: "grep disk app.log")
+1. person "grep disk app.log[Enter]" - Search the log for the word disk
+2. program "error: disk full" - Show a disk error
+3. program "error: disk slow" - Show another disk error
 
 Answer:
 none

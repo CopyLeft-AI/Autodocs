@@ -221,7 +221,7 @@ async def process_recording(body: RecordingRequest):
             found = []
             if annotate_step.prompt_style == "conversation":
                 try:
-                    async for branch in branches.find_branches(branches.leaf_steps(events), client, annotate_step, first_index=len(events)):
+                    async for branch in branches.find_branches(events, client, annotate_step):
                         found.append(branches.branch_line(branch))
                 except (httpx.HTTPError, RuntimeError):
                     logger.exception("branches are incomplete; all events are kept")

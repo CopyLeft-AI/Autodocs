@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Make each corrected input one branch
 - Read one line per action instead of one per key
 - Show errors and their repair as steps of one input
 - Look for smaller branches inside a branch

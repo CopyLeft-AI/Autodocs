@@ -57,29 +57,43 @@ def find(steps, answer, monkeypatch, **changes):
     monkeypatch.setattr(branches, "complete", fake)
 
     async def run():
-        return [b async for b in branches.find_branches(steps, None, STEP, first_index=100, **changes)]
+        return [b async for b in branches.find_groups(steps, None, STEP, first_index=100, **changes)]
 
     return asyncio.run(run()), asked
 
 
-def test_a_command_typed_in_pieces_is_one_branch_and_becomes_part_of_a_bigger_one(monkeypatch):
-    events = [
-        branches.Event(0, event(("o", "$ ")), 0, "Wait"),
-        branches.Event(1, event(*[("i", k) for k in "ip an"]), 0, 'Type "ip an"'),
-        branches.Event(2, event(("i", "[Backspace]")), 0, "Delete the n"),
-        branches.Event(3, event(*[("i", k) for k in "ddr\n"]), 0, 'Type "ddr"'),
-        branches.Event(4, event(("o", "\n1: lo: &lt;UP&gt;\n")), 0, "Show the interfaces"),
+def test_an_input_with_corrections_is_a_branch_and_one_step_of_the_list(monkeypatch):
+    parts = [
+        [("o", "$ ")], [("i", k) for k in "ip an"], [("i", "[Backspace]")], [("i", k) for k in "ddr\n"],
+        [("o", "\n1: lo: &lt;UP&gt;\n")], [("o", "$ ")], [("i", k) for k in "ls\n"],
+        [("i", "[Up]"), ("o", "ls")], [("i", "[Backspace]")], [("i", "\n")],
     ]
-    steps = branches.leaf_steps(events)
-    answers = iter(['Enter the command "ip addr": 102 to 104', "Check the network: 102 to 103", "none"])
-    found, asked = find(steps, lambda _: next(answers, "none"), monkeypatch)
+    events = [branches.Event(n, event(*part), 0, f"Label {n}") for n, part in enumerate(parts)]
+    assert branches.corrected_inputs(events) == [(1, 3), (7, 9)]
+    seen, asked = [], []
+
+    async def label(given, upto, client, step, **_):
+        seen.append((len(given), given[upto].idx, given[upto].xml.count("<user_input")))
+        return {"depth": 0, "summary": f"Input {len(seen)}"}
+
+    async def fake(client, prompt, step, **_):
+        asked.append(prompt)
+        return "Check the network: 102 to 103" if len(asked) == 1 else "none"
+
+    monkeypatch.setattr(branches, "annotate_one", label)
+    monkeypatch.setattr(branches, "complete", fake)
+
+    async def run():
+        return [b async for b in branches.find_branches(events, None, STEP)]
+
+    found = asyncio.run(run())
     assert [(b.first, b.last, b.summary, b.idx) for b in found] == [
-        (1, 3, 'Enter the command "ip addr"', 100), (1, 4, "Check the network", 101)]
-    # Hints about one input only stand where smaller groups are asked for.
-    assert "(steps 102" not in asked[0][0]
-    assert '103. person "ddr[Enter]" - Type "ddr" (steps 101 to 103 are one input: "ip addr")\n' in asked[2][0] and '105. program "1: lo: <UP>"' in asked[0][0]
-    assert '102. group - Enter the command "ip addr"\n103. program' in asked[1][0]
-    assert not any(step.allow_thinking for _, step in asked)
+        (1, 3, "Input 1", 10), (7, 9, "Input 2", 11), (1, 4, "Check the network", 12)]
+    # Its label is made like every other one: from what came before, and the whole input.
+    assert seen == [(2, 10, 10), (8, 11, 3)]
+    assert '102. person "ip addr[Enter]" - Input 1\n103. program "1: lo: <UP>" - Label 4\n' in asked[0]
+    # Where the text is not certain, the keys are shown.
+    assert '106. person "[Up]{ls}[Backspace][Enter]" - Input 2' in asked[0]
 
 
 def test_smaller_groups_are_looked_for_inside_a_big_one(monkeypatch):
@@ -193,15 +207,15 @@ def test_an_answer_that_is_cut_off_is_continued(monkeypatch):
 
 
 def test_long_texts_are_cut_and_repeated_keys_counted():
-    line = branches.leaf_step(0, event(*[("i", "[Backspace]")] * 7, ("o", "x")), "Delete").act
+    line = branches._act(event(*[("i", "[Backspace]")] * 7, ("o", "x")))
     assert line == 'person "[Backspace x7]"'
-    long = branches.leaf_step(0, event(*[("i", k) for k in "a" * 300 + "\n"]), "Paste").act
+    long = branches._act(event(*[("i", k) for k in "a" * 300 + "\n"]))
     assert len(long) < 100 and long.endswith('[Enter]"')
 
 
 @pytest.mark.parametrize("name, expected", [
-    ("branches", [[(1, 3), (6, 7)], [(1, 2), (4, 5)], [(1, 3)]]),
-    ("inside", [[(0, 2), (5, 6)], [(1, 2), (3, 4)], []]),
+    ("branches", [[(1, 2), (4, 8)], [(1, 3)]]),
+    ("inside", [[(0, 1), (3, 4)], [(1, 2), (3, 4)], []]),
 ])
 def test_the_examples_in_the_prompts_are_read_as_written(name, expected):
     examples = re.findall(r"### EXAMPLE \d\n(.*?)\n\nAnswer:\n(.*?)(?:\n\n|\Z)", conversation.prompt_text(name), re.S)
@@ -223,13 +237,10 @@ def test_a_group_that_only_repeats_a_name_is_left_out(monkeypatch):
     assert [(b.first, b.last) for b in found] == [(0, 2)]
 
 
-def test_an_input_with_unknown_text_is_still_marked_as_one():
-    keys = [["[Up]"], ["[Backspace]"] * 3, ["[Left]"], ["u", "p", "\n"]]
-    events = [branches.Event(n, event(*[("i", key) for key in part]), 0, f"part {n}") for n, part in enumerate(keys)]
-    steps = branches.leaf_steps(events)
-    assert branches.build_group_prompt(steps, "Try again").count("(steps 101 to 104 are one input)") == 1
-    # The first part is not in this list, so there is no number to name.
-    assert "are one input" not in branches.build_group_prompt(steps[1:], "Try again").rpartition("### STEPS, number ")[2]
+def test_an_input_that_was_never_finished_is_no_branch_by_itself():
+    parts = [["l"], ["[Backspace]"], ["l", "s"], ["[Ctrl+C]"]]
+    events = [branches.Event(n, event(*[("i", key) for key in part]), 0, "x") for n, part in enumerate(parts)]
+    assert branches.corrected_inputs(events) == []
 
 
 def run_job(tmp_path, monkeypatch, group_response):
@@ -279,5 +290,6 @@ def test_a_job_returns_its_branches_after_its_events(tmp_path, monkeypatch):
 
 def test_a_failure_while_grouping_keeps_the_events(tmp_path, monkeypatch):
     status, events, found = run_job(tmp_path, monkeypatch, lambda prompt: httpx.Response(404))
-    assert events and not found
+    # The input with a correction needs no grouping, so it is there.
+    assert events and [line["branch"] for line in found] == [[4, 6]]
     assert "branches are incomplete" in status["stages"][-1]["detail"]
