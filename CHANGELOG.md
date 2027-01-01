@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Legacy deployment · add DEV-only Make deployment tooling
 - Include the isolated conversation worker and its prompt files in container builds
 - Enable prompt slot reuse on compatible SSH servers and configurable local llama.cpp launches
 - Run conversation analysis with the selected workspace profiles and stream traces to the inspector
