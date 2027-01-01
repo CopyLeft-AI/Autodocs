@@ -58,7 +58,7 @@ export function visible_session(s:Session):Session {
     }
     return {
         ...s,
-        recording:{...s.recording,frames},
+        recording:{...s.recording,frames,echoes:undefined},
         steps:s.steps.map(step=>hidden_steps.has(step.id)?
             {id:step.id,start:step.start,end:step.end,command:'',output:'[PRIVATE]',exit:null}:step),
         questions:s.questions.filter(q=>!hide({start:q.at,end:q.at})),

@@ -1,3 +1,4 @@
+import {conversationRecording} from '../../../shared-types/echo'
 import express from 'express'
 import {z} from 'zod'
 import {db,all,get,readSession,for_update,listSessions,save} from '../../store'
@@ -34,7 +35,7 @@ router.get('/game',(req,res)=>{
 })
 router.get('/game/session/:id/recording',(req,res)=>{
  const s=readSession(req.params.id,logged(req).id,'editor')
- res.type('application/x-asciicast').send(writeCast(s.recording,s.title))
+ res.type('application/x-asciicast').send(writeCast(conversationRecording(s.recording),s.title))
 })
 router.get('/game/session/:id',(req,res)=>{
  const s=readSession(req.params.id,logged(req).id,'editor')

@@ -26,6 +26,7 @@
  </section>
 </template>
 <script setup lang="ts">
+import {conversationRecording} from '../../../shared-types/echo'
 import {computed,ref} from 'vue'
 import {clock,type Note,type Session} from '../../../shared-types/records'
 import {tree,stepsPerTool,goalMap,snake,actorOf} from '../../../shared-types/event-map'
@@ -34,7 +35,7 @@ const emit=defineEmits<{select:[n:Note]}>()
 const mode=ref('Event graph'),layer=ref(props.session.notes.at(-1)?.layer??props.session.layers[0]?.id)
 const closed=ref(new Set<string>())
 function toggle(id:string){if(closed.value.has(id))closed.value.delete(id);else closed.value.add(id)}
-const keys=computed(()=>props.session.recording.frames.filter(f=>f[1]==='i').map(f=>f[0]*1000))
+const keys=computed(()=>conversationRecording(props.session.recording).frames.filter(f=>f[1]==='i').map(f=>f[0]*1000))
 const roots=computed(()=>tree(props.session.notes.filter(n=>n.layer===layer.value)))
 const map=computed(()=>goalMap(roots.value,keys.value,id=>!closed.value.has(id)))
 const events=computed(()=>Array.from(leaves(roots.value)))

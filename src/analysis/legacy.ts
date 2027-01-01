@@ -1,3 +1,4 @@
+import {conversationRecording} from '../../shared-types/echo'
 import {setTimeout as wait} from 'node:timers/promises'
 import type {Note,Session} from '../../shared-types/records'
 import type {Model,RunOptions} from '../../shared-types/models'
@@ -12,7 +13,7 @@ interface Listener {options:RunOptions;progress:(notes:Note[],percent:number,eta
 
 /** Support both synchronous hosts and the bundled service's durable jobs endpoint. */
 export async function hosted(s:Session,m:Model,signal:AbortSignal,scrub:Scrubber,listener?:Listener):Promise<Note[]>{
-    const body={title:s.title,content:writeCast(s.recording,s.title)}
+    const body={title:s.title,content:writeCast(m.url.replace(/\/+$/,'').endsWith('/jobs')?conversationRecording(s.recording):s.recording,s.title)}
     const url=m.url.replace(/\/+$/,'')
     const headers={'Content-Type':'application/json',...(m.key?{Authorization:'Bearer '+m.key}:{})}
     async function request(target:string,method:string,data?:unknown,cleanup=false){

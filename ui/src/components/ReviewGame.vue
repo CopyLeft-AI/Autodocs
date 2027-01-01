@@ -29,6 +29,7 @@
  </details>
 </template>
 <script setup lang="ts">
+import {conversationRecording} from '../../../shared-types/echo'
 import {computed,ref} from 'vue'
 import {clock,type Note,type Session} from '../../../shared-types/records'
 import {api} from '../services/api'
@@ -40,8 +41,9 @@ const ready=ref(false),busy=ref(false),message=ref(''),score=ref<GameScore>()
 const done=ref(new Set<string>())
 const rows=computed(()=>props.session.notes.filter(n=>!n.goal&&n.status!=='rejected'&&n.text!=='[PRIVATE]').sort((x,y)=>x.start-y.start))
 const turn=computed(()=>{
+ const keys=conversationRecording(props.session.recording).frames.filter(f=>f[1]==='i')
  for(const note of rows.value){
-    const typed=props.session.recording.frames.some(f=>f[1]==='i'&&f[0]>=note.start&&f[0]<=note.end)
+    const typed=keys.some(f=>f[1]==='i'&&f[0]>=note.start&&f[0]<=note.end)
     for(const question of ['event','text',typed?'mark':'program']){
         if(!done.value.has(note.id+':'+question))return {note,question}
     }

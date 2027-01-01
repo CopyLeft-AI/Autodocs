@@ -1,3 +1,4 @@
+import {echoLocations} from '../../shared-types/echo'
 // Ours
 import type { Frame, Layer, Note, Recording, Revision, Session, Step } from '../../shared-types/records'
 import { requireThat } from './errors'
@@ -166,6 +167,8 @@ export function readCast(source: string, mask = new Scrubber()): Imported {
     const title = text(header.title, mask, 500).trim()
     const recording: Recording = { ...dims, version, duration, frames, masked: mask.count, timestamp: number(header.timestamp),
         theme: read_theme(term.theme), idleTimeLimit: time(header.idle_time_limit) }
+    const echoes=echoLocations(captured,frames)
+    if(echoes.length)recording.echoes=echoes
     if (header.autodocs_reconstructed === true) recording.reconstructed = true
     if (ignored) warnings.push(`Skipped ${ignored} unrecognized terminal events`)
     return { recording, layers, notes, steps: extract(recording), title, warnings, annotated, noteRefs }

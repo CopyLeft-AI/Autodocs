@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Recover input timing only from confirmed visible echoes and drop it on private timelines
 - Exercise goal navigation, window sizes and scoring in Chromium
 - Play the annotation game from the editor review queue
 - Display private review points, rank and correction counts in Account settings
@@ -79,6 +80,7 @@ All notable changes to this project are documented here, following
 ## Previous implementation before the rewrite
 
 ### Added
+- Recover input timing only from confirmed visible echoes and drop it on private timelines
 - Exercise goal navigation, window sizes and scoring in Chromium
 - Play the annotation game from the editor review queue
 - Display private review points, rank and correction counts in Account settings

@@ -1,6 +1,7 @@
 /** Public records. Times are seconds relative to the source recording. */
 export type Frame = [number,'o'|'i'|'r'|'m'|'x',string]
 export interface Recording {
+    echoes?:{at:number;output:number;length:number;enter:boolean}[]
     width:number; height:number; frames:Frame[]; duration:number
     timestamp?:number; version:number; masked:number; reconstructed?:boolean
     theme?:{fg:string;bg:string;palette:string}; idleTimeLimit?:number
