@@ -26,8 +26,9 @@ CHAT_BACKENDS = ("openai", "cloudtemple")
 STEP_IDS = ("boundaries", "annotate")
 REASONING_EFFORTS = ("low", "medium", "high")
 LOCATIONS = ("auto", "local", "remote")
-# Most thinking tokens one llama.cpp request may use, on top of max_tokens.
-THINKING_BUDGETS = {"boundaries": 2000, "annotate": 5000}
+# Default for the most thinking tokens one llama.cpp request may use, on top of
+# max_tokens. Small enough for a 6144-token context and a slow server.
+THINKING_TOKENS = {"boundaries": 500, "annotate": 800}
 
 DEFAULT_URLS = {
     "ollama": "http://127.0.0.1:11434",
@@ -59,6 +60,7 @@ class StepConfig:
     reasoning_effort: str = "low"
     summary_word_limit: int = 50
     allow_thinking: bool = False
+    thinking_tokens: int | None = None
 
     @property
     def is_chat(self) -> bool:
@@ -69,7 +71,7 @@ class StepConfig:
         """Thinking tokens allowed per request; 0 when thinking is off."""
         if not self.allow_thinking or self.backend != "llamacpp":
             return 0
-        return THINKING_BUDGETS[self.step]
+        return THINKING_TOKENS[self.step] if self.thinking_tokens is None else self.thinking_tokens
 
     @property
     def output_tokens(self) -> int:
@@ -97,6 +99,7 @@ STEP_FIELDS: dict[str, tuple[str, float | None, float | None]] = {
     "apiKey": ("secret", None, None),
     "timeoutSeconds": ("number", 1, 86400),
     "maxTokens": ("integer", 1, 100000),
+    "thinkingTokens": ("integer", 1, 100000),
     "numThread": ("integer", 1, 1024),
     "maxAttempts": ("integer", 1, 6),
     "requestRetries": ("integer", 0, 8),
@@ -213,6 +216,7 @@ def _step_defaults(step: str, backend: str) -> dict[str, Any]:
         "apiKey": os.getenv(API_KEY_ENV.get(backend, ""), "").strip(),
         "timeoutSeconds": timeout,
         "maxTokens": max_tokens,
+        "thinkingTokens": _env_int(f"LLAMACPP_MODEL{0 if boundaries else 1}_THINKING_TOKENS", THINKING_TOKENS[step]),
         "numThread": _env_int("OLLAMA_NUM_THREAD", os.cpu_count() or 1),
         "maxAttempts": _env_int("CLOUDTEMPLE_MAX_ATTEMPTS", 3),
         "requestRetries": 5,
@@ -249,7 +253,7 @@ def _resolve_step(step: str, stored: dict[str, Any]) -> StepConfig:
     return StepConfig(
         step=step, backend=backend, model=pick("model"), base_url=base_url,
         api_key=api_key, timeout_seconds=float(pick("timeoutSeconds")),
-        max_tokens=int(pick("maxTokens")), num_thread=int(pick("numThread")),
+        max_tokens=int(pick("maxTokens")), thinking_tokens=int(pick("thinkingTokens")), num_thread=int(pick("numThread")),
         max_attempts=int(pick("maxAttempts")), reasoning_effort=pick("reasoningEffort"),
         summary_word_limit=int(pick("summaryWordLimit")), request_retries=int(pick("requestRetries")),
     )
@@ -323,6 +327,7 @@ def public_view(stored: dict[str, Any]) -> dict[str, Any]:
             "effective": {
                 "backend": effective.backend, "model": effective.model, "baseUrl": effective.base_url,
                 "timeoutSeconds": effective.timeout_seconds, "maxTokens": effective.max_tokens,
+                "thinkingTokens": effective.thinking_tokens,
                 "numThread": effective.num_thread, "maxAttempts": effective.max_attempts,
                 "requestRetries": effective.request_retries,
                 "reasoningEffort": effective.reasoning_effort, "summaryWordLimit": effective.summary_word_limit,

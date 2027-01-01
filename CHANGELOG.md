@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Make the thinking limits configurable
 - Make thinking a per-job choice and keep jobs deletable
 - Inspect model thinking and output
 - Disable reasoning for llama.cpp boundary classification
