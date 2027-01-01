@@ -259,6 +259,11 @@ impl PublicCast {
         let remainder = self.lines.finish();
         (!remainder.is_empty()).then(|| Frame::new(at, "o", remainder))
     }
+
+    pub fn prompt(&mut self, at: f64) -> Option<Frame> {
+        let prompt = self.lines.take_prompt();
+        (!prompt.is_empty()).then(|| Frame::new(at, "o", prompt))
+    }
 }
 
 fn resize_dimensions(size: &str) -> Option<(u16, u16)> {

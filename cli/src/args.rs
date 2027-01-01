@@ -139,7 +139,7 @@ pub enum Command {
     },
     /// Check cast structure and timing, and count events by type.
     Verify { path: PathBuf },
-    /// Open live room details, exchange messages, or resume a broadcast.
+    /// Open a live room or resume a broadcast.
     Live {
         #[command(subcommand)]
         command: LiveCommand,
@@ -156,6 +156,9 @@ pub struct RecordArgs {
     /// Publish redacted output to a live account room.
     #[arg(long)]
     pub live: bool,
+    /// Let anyone with the live invitation send keystrokes to the recorded shell.
+    #[arg(long, requires = "live")]
+    pub control: bool,
     /// Record only to AutoDocs. No cast or recovery file is written locally.
     #[arg(long, conflicts_with = "output")]
     pub account: bool,
@@ -245,22 +248,6 @@ pub enum LiveCommand {
         url: String,
         #[arg(long)]
         open: bool,
-    },
-    /// List messages and viewer marks for a live room.
-    Messages { room: String },
-    /// Send a chat message to a live room.
-    Chat {
-        room: String,
-        text: String,
-        #[arg(long, default_value_t = 0.0)]
-        at: f64,
-    },
-    /// Send a labelled mark to a live room.
-    Mark {
-        room: String,
-        text: String,
-        #[arg(long)]
-        at: f64,
     },
     /// Send pending batches from the live recovery file.
     Resume { spool: PathBuf },

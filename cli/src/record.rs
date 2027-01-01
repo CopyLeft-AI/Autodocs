@@ -1,6 +1,6 @@
 use std::env;
 use std::fs::File;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
@@ -12,6 +12,7 @@ use crate::api::Api;
 use crate::args::RecordArgs;
 use crate::cast::{write_line, Frame, PAUSE_START, PRIVATE_START};
 use crate::live::Broadcast;
+use crate::live_input::LiveInput;
 use crate::pty::{read_input, Interrupts, Pty, Size, TerminalMode};
 use crate::redact::{plain_text, Redactor};
 use crate::shell::ShellEvents;
@@ -21,6 +22,7 @@ use crate::{Output, Result};
 
 const PREFIX: u8 = 0x1d;
 const WINDOW_CHECK: Duration = Duration::from_millis(100);
+const CONTROL_UPDATE: Duration = Duration::from_millis(25);
 const EXIT_DRAIN_IDLE: Duration = Duration::from_millis(350);
 const EXIT_DRAIN_LIMIT: Duration = Duration::from_secs(2);
 
@@ -61,38 +63,34 @@ pub fn run(
 
     let events = ShellEvents::bind(args.context)?;
     let interrupts = Interrupts::install()?;
-    let (broadcast, live_error) = if args.live || args.account {
-        let start_broadcast = || -> Result<Broadcast> {
+    let (broadcast, live_input, live_error) = if args.live || args.account {
+        let start_broadcast = || -> Result<(Broadcast, Option<LiveInput>)> {
             let (api, server) = resolve_live_account()?;
             let redactor = redactor?;
             let title = redactor.text(&local_title);
             let mut spool = path.as_os_str().to_os_string();
             spool.push(".live.jsonl");
-            output.notice("Live viewers receive redacted terminal text. Known patterns are masked. Other secrets may be visible.");
-            Broadcast::start(
-                api,
+            if args.control {
+                output.notice("Anyone with this invitation can see the full live terminal output and run arbitrary commands as your shell user. Share it only with people you trust. Pause or start a private interval before handling secrets.");
+            } else {
+                output.notice("Live viewers receive redacted terminal text. Known patterns are masked. Other secrets may be visible.");
+            }
+            let live = Broadcast::start(
+                api.clone(),
                 &server,
                 &title,
                 &header(size, &title),
                 (!args.account).then(|| PathBuf::from(spool)),
                 redactor,
-            )
+                args.control,
+            )?;
+            let live_input = args.control.then(|| LiveInput::start(api, &live.room.id));
+            Ok((live, live_input))
         };
         match start_broadcast() {
-            Ok(live) => {
-                output.event(
-                    json!({
-                        "type": "live",
-                        "room": &live.room,
-                        "recovery": (!args.account).then(||live.path())
-                    }),
-                    &if args.account {
-                        format!("Browser join URL {}\r\nAccount only. An interrupted upload cannot be recovered locally.", live.room.url)
-                    } else {
-                        format!("Browser join URL {}\r\nLive recovery file {}", live.room.url, live.path().display())
-                    },
-                )?;
-                (Some(live), None)
+            Ok((live, live_input)) => {
+                invitation(output, &live, args.account)?;
+                (Some(live), live_input, None)
             }
             Err(error) => {
                 if args.account {
@@ -101,11 +99,11 @@ pub fn run(
                 output.notice(&format!(
                     "Could not open a live room ({error}). Local recording will continue."
                 ));
-                (None, Some(error.to_string()))
+                (None, None, Some(error.to_string()))
             }
         }
     } else {
-        (None, None)
+        (None, None, None)
     };
 
     let mut command = if let Some((program, arguments)) = args.command.split_first() {
@@ -117,6 +115,9 @@ pub fn run(
         shell.arg("-i");
         shell
     };
+    if args.control {
+        command.env_remove("AUTODOCS_TOKEN");
+    }
     events.configure(&mut command);
     let (mut pty, child) = match Pty::spawn(command, size) {
         Ok(pair) => pair,
@@ -141,6 +142,7 @@ pub fn run(
         path: &path,
         output,
         broadcast,
+        live_input,
         live_error,
         watcher,
         mode: Mode::Recording,
@@ -195,6 +197,33 @@ pub fn run(
     Ok(status
         .or_else(|| interrupts.signal().map(|signal| 128 + signal))
         .unwrap_or(0))
+}
+
+fn invitation(output: Output, live: &Broadcast, account_only: bool) -> Result<()> {
+    let url = &live.room.url;
+    let mut details = if account_only {
+        "Account only. An interrupted upload cannot be recovered locally.".to_owned()
+    } else {
+        format!("Live recovery file {}", live.path().display())
+    };
+    if let Some(command) = &live.room.ssh {
+        details.push_str("\nSSH join command ");
+        details.push_str(command);
+    }
+    if !output.json && io::stdout().is_terminal() {
+        let mut stdout = io::stdout().lock();
+        writeln!(
+            stdout,
+            "Browser join URL \x1b]8;;{url}\x1b\\{url}\x1b]8;;\x1b\\\n{}",
+            plain_text(&details)
+        )?;
+        stdout.flush()?;
+        return Ok(());
+    }
+    output.event(
+        json!({"type": "live", "room": &live.room, "recovery": (!account_only).then(||live.path())}),
+        &format!("Browser join URL {url}\n{details}"),
+    )
 }
 
 struct RecordedChild(Child);
@@ -306,6 +335,7 @@ struct Capture<'a> {
     path: &'a Path,
     output: Output,
     broadcast: Option<Broadcast>,
+    live_input: Option<LiveInput>,
     live_error: Option<String>,
     watcher: Option<Watcher>,
     mode: Mode,
@@ -335,6 +365,7 @@ impl Capture<'_> {
     }
 
     fn disable_live(&mut self, error: String) {
+        self.live_input.take();
         if let Some(live) = self.broadcast.take() {
             if self.file.is_none() {
                 self.output
@@ -362,6 +393,12 @@ impl Capture<'_> {
         let mut prefix = false;
         let mut buffer = [0; 8192];
         let mut last_tick = Instant::now();
+        let mut last_live_update = last_tick;
+        let live_update = if self.broadcast.as_ref().is_some_and(Broadcast::control) {
+            CONTROL_UPDATE
+        } else {
+            WINDOW_CHECK
+        };
         let mut drain = None;
         loop {
             if interrupts.signal().is_some() {
@@ -369,6 +406,7 @@ impl Capture<'_> {
             }
             if drain.is_none() {
                 if let Some(status) = child.try_wait()? {
+                    self.live_input.take();
                     pty.discard_input();
                     drain = Some(ExitDrain::new(status, Instant::now()));
                 }
@@ -382,7 +420,7 @@ impl Capture<'_> {
             }
             let mut received_output = false;
             if terminal_open {
-                let ready = pty.readiness(input_open, 100)?;
+                let ready = pty.readiness(input_open, live_update.as_millis() as i32)?;
                 if ready.stdin {
                     let mut input = [0; 4096];
                     let count = match read_input(&mut input) {
@@ -391,7 +429,7 @@ impl Capture<'_> {
                     };
                     if count == 0 {
                         input_open = false;
-                        if drain.is_none() {
+                        if drain.is_none() && self.live_input.is_none() {
                             let _ = pty.input(&[4]);
                         }
                     } else if self.forward(
@@ -414,9 +452,18 @@ impl Capture<'_> {
                     let count = pty.output(&mut buffer)?;
                     if count == 0 {
                         terminal_open = false;
+                        self.live_input.take();
                     } else {
                         received_output = true;
                         self.relay_output(&buffer[..count])?;
+                    }
+                }
+                if let Some(live_input) = &mut self.live_input {
+                    live_input.relay(pty)?;
+                    if let Some(error) = live_input.failure() {
+                        self.output
+                            .notice(&format!("Shared terminal input stopped ({error})"));
+                        self.live_input.take();
                     }
                 }
             } else if drain.is_none() {
@@ -433,6 +480,10 @@ impl Capture<'_> {
             if last_tick.elapsed() >= WINDOW_CHECK {
                 last_tick = Instant::now();
                 self.tick(pty, terminal_open)?;
+            }
+            if last_live_update.elapsed() >= live_update {
+                last_live_update = Instant::now();
+                self.tick_live();
             }
         }
     }
@@ -483,16 +534,22 @@ impl Capture<'_> {
                 self.write_size()?;
             }
         }
+        Ok(())
+    }
+
+    fn tick_live(&mut self) {
+        let at = self.elapsed();
         if let Some(live) = &mut self.broadcast {
-            match live.tick() {
-                Ok(Some(error)) => self
-                    .output
-                    .notice(&format!("Live delivery interrupted ({error})")),
+            match live.tick(at) {
+                Ok(Some(error)) => {
+                    self.live_input.take();
+                    self.output
+                        .notice(&format!("Live delivery interrupted ({error})"));
+                }
                 Ok(None) => {}
                 Err(error) => self.disable_live(error.to_string()),
             }
         }
-        Ok(())
     }
 
     fn write_size(&mut self) -> Result<()> {
@@ -560,6 +617,9 @@ impl Capture<'_> {
                         watcher.gap();
                     }
                     self.mode = Mode::Recording;
+                    if let Some(live_input) = &mut self.live_input {
+                        live_input.gap_transition();
+                    }
                     self.emit(
                         "m",
                         match previous {
@@ -592,6 +652,12 @@ impl Capture<'_> {
         }
         self.decoder = Utf8::default();
         self.mode = target;
+        if let Some(live) = &mut self.broadcast {
+            live.screen_gap();
+        }
+        if let Some(live_input) = &mut self.live_input {
+            live_input.gap_transition();
+        }
         self.emit(
             "m",
             if target == Mode::Paused {
@@ -628,6 +694,7 @@ impl Capture<'_> {
     }
 
     fn finish(mut self, status: Option<i32>) -> Result<()> {
+        self.live_input.take();
         if self.mode == Mode::Recording {
             if let Some(watcher) = self.watcher.take() {
                 match watcher.finish() {

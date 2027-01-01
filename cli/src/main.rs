@@ -3,6 +3,7 @@ mod args;
 mod cast;
 mod hints;
 mod live;
+mod live_input;
 mod mcp;
 mod pty;
 mod record;
@@ -22,7 +23,6 @@ use serde_json::{json, Value};
 use api::{encode, session_path, Api, LoginResponse, SearchResponse, Session};
 use args::{Cli, Command, ImportArgs, LiveCommand, QueryArgs};
 use cast::Cast;
-use live::{room_path, Message};
 use pty::TerminalMode;
 use redact::{plain_text, Redactor};
 use state::{write_new, State};
@@ -495,20 +495,6 @@ fn live_command(command: LiveCommand, server: &str, output: Output) -> Result<()
             }
             output.event(json!({ "type": "join", "url": &url }), &url)
         }
-        LiveCommand::Messages { room } => {
-            let path = format!("{}/messages", room_path(&room));
-            let messages: Vec<Message> = account(server, 30)?.get(&path)?;
-            let human = messages
-                .iter()
-                .map(|message| format!("{:.2}s  {}  {}", message.at, message.name, message.text,))
-                .collect::<Vec<_>>()
-                .join("\n");
-            output.event(json!({ "type": "messages", "messages": &messages }), &human)
-        }
-        LiveCommand::Chat { room, text, at } => send_message(server, &room, text, at, output),
-        LiveCommand::Mark { room, text, at } => {
-            send_message(server, &room, format!("Mark: {text}"), at, output)
-        }
         LiveCommand::Resume { spool } => {
             let base = api::server_address(server)?;
             let live::ResumedRoom {
@@ -531,19 +517,6 @@ fn live_command(command: LiveCommand, server: &str, output: Output) -> Result<()
             )
         }
     }
-}
-
-fn send_message(server: &str, room: &str, text: String, at: f64, output: Output) -> Result<()> {
-    if !at.is_finite() || at < 0.0 || text.trim().is_empty() {
-        return Err("Supply a non-empty message and a nonnegative time in seconds".into());
-    }
-    let path = format!("{}/messages", room_path(room));
-    let text = Redactor::default().text(&text);
-    account(server, 30)?.post_message(&path, json!({ "text": text, "at": at }))?;
-    output.event(
-        json!({ "type": "message", "room": room, "at": at }),
-        "Message sent",
-    )
 }
 
 fn enum_name<T: ValueEnum>(mode: &T) -> String {

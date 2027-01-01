@@ -3,7 +3,7 @@
     <fieldset class="choices">
         <legend>Where should the recording go?</legend>
         <label v-for="entry in choices" :key="entry.id">
-            <input type="radio" name="destination" :value="entry.id" v-model="mode">
+            <input type="radio" name="destination" :value="entry.id" v-model="mode" @change="control=false">
             <span>{{entry.title}}<small>{{entry.hint}}</small></span>
         </label>
     </fieldset>
@@ -17,7 +17,9 @@
     </template>
     <label v-if="mode!=='account'">File name<input v-model="filename" maxlength="160" placeholder="task.cast"></label>
     <label v-if="mode!=='asciinema'">Recording title<input v-model="title" maxlength="160" placeholder="Terminal session"></label>
-    <p v-if="account">The terminal will print an invitation. Anyone with that link can watch and leave notes. Viewers cannot type in your shell.</p>
+    <label v-if="mode==='both'"><input type="checkbox" v-model="control">Share keyboard control</label>
+    <p v-if="account&&control" class="warning">Anyone with this link can run commands with your permissions and see unredacted live output.</p>
+    <p v-else-if="account">The terminal will print a view-only invitation.</p>
     <p v-else>After recording, select Import in the library and choose the cast file.</p>
     <small>Terminal output includes echoed text. Keep passwords and other private material off screen.</small>
     <div class="row"><pre class="fill">{{command}}</pre><Button class="primary" label="Copy recording command" @click="copy(command)"/></div>
@@ -40,6 +42,7 @@ const choices=[
     {id:'both',title:'Account and file',hint:'Share a link and keep a local cast and recovery file.'}
 ] as const
 const mode=ref<typeof choices[number]['id']>('asciinema')
+const control=ref(false)
 const filename=ref('task.cast'),title=ref(''),signIn=ref('token')
 const loopback=['localhost','127.0.0.1','[::1]'].includes(location.hostname)
 const account=computed(()=>mode.value==='account'||mode.value==='both')
@@ -54,7 +57,7 @@ const command=computed(()=>{
     const file=quote(name.startsWith('-')?'./'+name:name)
     if(mode.value==='asciinema')return 'asciinema rec '+file
     const base=account.value?prefix:'autodocs'
-    const target=mode.value==='account'?'--account':(mode.value==='both'?'--live ':'')+'--output '+file
+    const target=mode.value==='account'?'--account':(mode.value==='both'?(control.value?'--live --control ':'--live '):'')+'--output '+file
     return base+' record '+target+(title.value.trim()?' --title='+quote(title.value.trim()):'')
 })
 /** Keep the exact command selectable if the site cannot access the clipboard. */

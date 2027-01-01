@@ -38,8 +38,13 @@ export interface Session extends Omit<Summary,'steps'> {
     importWarnings?:string[]
     provenance?:{id?:string; origin?:string; started?:string; shell?:string; source?:string; consent?:string; license?:string}
 }
-export interface Message {name:string;at:number;text:string}
-export interface Room {title:string;frames:Frame[];width:number;height:number;offset:number;messages:Message[];ended:boolean}
+export interface LiveInvitation {url:string;ssh?:string}
+export interface LiveInput {cursor:number;data:string}
+export const MAX_LIVE_INPUT_BYTES=4096
+export interface Room {
+    title:string;frames:Frame[];width:number;height:number;offset:number;active:boolean;control:boolean;ended:boolean
+    rawScreen?:boolean;screenOffset?:number;screenReset?:boolean
+}
 export interface Hit {
     sessionId:string;title:string;at:number;text:string;url:string;score:number;kind:string
     heading?:string;path?:string;project?:string;tags?:string[];created?:string;tool?:string

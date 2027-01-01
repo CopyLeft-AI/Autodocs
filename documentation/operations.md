@@ -46,9 +46,27 @@ AUTODOCS_TEST_POSTGRES=postgres://localhost_user@127.0.0.1/studio_test bun run c
 2. AUTODOCS_URL → externally reachable HTTPS origin
 3. Library → Record → Account and file
 4. Terminal → printed invitation → guest browser
-5. Guest controls → chat and timestamped marks
+5. `--control` → **Enable keyboard and paste**
 
-The invitation grants no shell access. Terminal output can contain secrets even when the recorder skips keyboard input.
+Guests can watch by default. With `--control` they can type in your shell and run commands with your permissions. Check the terminal output for secrets before sharing it.
+
+### SSH guests
+
+Start the SSH gateway separately. Set `AUTODOCS_SSH_JOIN_ADDRESS` on the app server to show the SSH command in new control invitations.
+
+| Setting | Default or example |
+| --- | --- |
+| App · `AUTODOCS_SSH_JOIN_ADDRESS` | `127.0.0.1:2222` (example) |
+| Gateway · `AUTODOCS_SSH_JOIN_BIND` | `127.0.0.1` |
+| Gateway · `AUTODOCS_SSH_JOIN_PORT` | `2222` |
+| Gateway · `AUTODOCS_SSH_JOIN_API` | `http://127.0.0.1:4178` |
+| Gateway · `AUTODOCS_SSH_JOIN_HOST_KEY` | `$AUTODOCS_HOME/ssh-join/host_ed25519` |
+
+```sh
+bun run ssh-join
+```
+
+**Guest terminal** · `ssh -p 2222 INVITATION_KEY@127.0.0.1` · **Revoke link** to disconnect guests.
 
 ## Models
 

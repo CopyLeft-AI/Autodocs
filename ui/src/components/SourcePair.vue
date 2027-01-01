@@ -40,9 +40,9 @@
         </div>
         <small>Each recording keeps its own sharing permissions.</small>
         <div class="between"><h3>{{session.title}}</h3><time>{{clock(at,true)}}</time></div>
-        <Playback :frames="session.recording.frames" :width="session.recording.width" :height="session.recording.height" :theme="session.recording.theme" :at="at"/>
+        <Playback :frames="session.recording.frames" :width="session.recording.width" :height="session.recording.height" :theme="session.recording.theme" :at="at" :line-feed-returns="session.source==='Live recording'"/>
         <div class="between"><h3>{{other.title}}</h3><time>{{relative<0?'Not started':relative>other.duration?'Ended':clock(relative,true)}}</time></div>
-        <Playback v-if="relative>=0" :frames="other.recording.frames" :width="other.recording.width" :height="other.recording.height" :theme="other.recording.theme" :at="relative"/>
+        <Playback v-if="relative>=0" :frames="other.recording.frames" :width="other.recording.width" :height="other.recording.height" :theme="other.recording.theme" :at="relative" :line-feed-returns="other.source==='Live recording'"/>
         <RouterLink :to="'/compare/'+session.id+'/'+source">Align commands and compare outcomes</RouterLink>
     </template>
  </section>

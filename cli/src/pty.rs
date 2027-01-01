@@ -149,6 +149,24 @@ impl Pty {
         self.flush_input()
     }
 
+    /// Leave unaccepted guest bytes with the caller so a private interval can discard them.
+    pub fn guest_input(&mut self, data: &[u8]) -> io::Result<usize> {
+        if self.pending_input() {
+            return Ok(0);
+        }
+        match self.master.write(data) {
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) || error.raw_os_error() == Some(libc::EIO) =>
+            {
+                Ok(0)
+            }
+            result => result,
+        }
+    }
+
     pub fn pending_input(&self) -> bool {
         !self.pending.is_empty()
     }

@@ -84,6 +84,22 @@ impl Lines {
         ready
     }
 
+    /// Share a recognizable shell prompt without flushing arbitrary partial output.
+    pub fn take_prompt(&mut self) -> String {
+        if self.oversized
+            || self.private_key.is_some()
+            || !matches!(self.terminal.0, Control::Text)
+            || !self
+                .pending
+                .strip_suffix(' ')
+                .is_some_and(|text| text.ends_with(['$', '#', '%', '>']))
+            || self.redactor.text(&self.pending) != self.pending
+        {
+            return String::new();
+        }
+        std::mem::take(&mut self.pending)
+    }
+
     pub fn discard_partial(&mut self) {
         self.pending.clear();
         self.oversized = false;
@@ -240,6 +256,22 @@ pub fn plain_text(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_prompts_never_flush_unfinished_secrets_or_key_blocks() {
+        let mut lines = Lines::new(Redactor::default());
+        assert_eq!(lines.push("operator$ "), "");
+        assert_eq!(lines.take_prompt(), "operator$ ");
+        assert_eq!(lines.push("pwd\r\n"), "pwd\n");
+        assert_eq!(lines.push("password=secret$ "), "");
+        assert_eq!(lines.take_prompt(), "");
+        assert_eq!(
+            lines.push("\n-----BEGIN PRIVATE KEY-----\n"),
+            "[redacted]\n[redacted]\n"
+        );
+        assert_eq!(lines.push("key material$ "), "");
+        assert_eq!(lines.take_prompt(), "");
+    }
 
     #[test]
     fn splits_escape_sequences_and_secrets_across_frames() {

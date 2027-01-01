@@ -28,9 +28,9 @@ const forms:Record<string,Record<string,unknown>>={
     uploads:{size:num,hashes:array()},complete:{title:str,project:str,source:str,archive:yes,preview:yes,retainOriginal:yes},
     analysis:{rules:yes,boundaryModel:str,annotateModel:str,boundaryProfile:str,annotateProfile:str,allowThinking:yes,summaryWordLimit:num},
     timeline:{revision:num,action:{type:'string',enum:['split','join','resume','decision','restore','challenge']},id:str,ids:{type:'array',items:str},at:num,start:num,end:num,with:str,index:num,status:str,reason:str},
-    live:{title:str,header:{type:'object',example:{version:2,width:80,height:24}}},
+    live:{title:str,control:yes,header:{type:'object',example:{version:2,width:80,height:24}}},
     shares:{email:str,role:{type:'string',enum:['editor','viewer','remove']},days:num},
-    messages:{name:str,text:str,at:num},guides:{session:str,other:str,anchors:array(object({a:str,b:str}))},documents:{path:str,body:str},
+    input:{data:str},guides:{session:str,other:str,anchors:array(object({a:str,b:str}))},documents:{path:str,body:str},
     questions:{text:str,at:num,options:array(),answer:str,clip:str,deferred:yes,revision},link:{revoke:yes,revision},
     excerpt:{text:str},excerpts:clip,preview:clip,answer:{name:str,answer:str},pointer:{play:yes,at:num,note:str},
     providers:{id:str,name:str,issuer:str,clientId:str,secret:credentials,enabled:yes,trustEmail:yes,domains:array(),allowNew:yes,linkExisting:yes},
@@ -43,7 +43,7 @@ const forms:Record<string,Record<string,unknown>>={
     users:{admin:yes,configure:yes}
 }
 const paths_for_write:Record<string,Record<string,unknown>>={
-    '/live/{id}':{seq:num,frames:array(array({})),done:yes},'/sessions/{id}/groups':{team:str,...access},
+    '/live/{id}':{seq:num,frames:array(array({})),screen:array(array({})),screenEpoch:num,screenReset:yes,done:yes},'/sessions/{id}/groups':{team:str,...access},
     '/legacy/jobs':legacy,'/terminal-sessions/share':{terminalSessionId:str,targetUserId:str,targetEmail:str},
     '/sessions/{id}':{title:str,project:str,mission:str,plan:str,environment:str,checks:array(),related:array(),offsets:{type:'object'},tags:array(),license:str,consent:str,training:yes,allowCloud:yes,revision},
     '/guides/{id}':{revision,title:str,description:str,parameters:array(object({name:str,example:str,kind:str,tested:array()})),
@@ -52,7 +52,7 @@ const paths_for_write:Record<string,Record<string,unknown>>={
 }
 const query_parameters:Record<string,string[]>={
     search:['q','mode','session','kind','project','source','path','format','tool','tag','since','until','at','end','semantic','limit'],
-    cast:['mode'],join:['offset'],live:['offset'],'document-changes':['since','path','format','q','limit'],convert:['path'],
+    input:['after'],cast:['mode'],join:['offset','limit','screenAfter'],live:['offset','limit'],'document-changes':['since','path','format','q','limit'],convert:['path'],
     trials:['reveal'],experiments:['synthetic'],export:['draft'],markdown:['revision'],offline:['revision']
 }
 const binary={schema:{type:'string',format:'binary'}}

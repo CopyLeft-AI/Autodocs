@@ -2,7 +2,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -21,13 +21,10 @@ use crate::Result;
 pub struct Room {
     pub id: String,
     pub url: String,
-}
-
-#[derive(Deserialize, Serialize)]
-pub struct Message {
-    pub name: String,
-    pub text: String,
-    pub at: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh: Option<String>,
+    #[serde(rename = "screenEpoch", default, skip_serializing)]
+    screen_epoch: Option<u64>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -44,13 +41,55 @@ struct Batch {
 }
 
 struct PendingBatch {
-    seq: u64,
-    json: Vec<u8>,
+    recorded: Batch,
+    screen: Option<ScreenBatch>,
+}
+
+const MAX_FRAME_BYTES: usize = 96 * 1024;
+const MAX_FRAMES: usize = 32;
+const NO_SCREEN_EPOCH: u64 = u64::MAX;
+
+#[derive(Default)]
+struct ScreenBatch {
+    epoch: u64,
+    frames: Vec<Frame>,
+    bytes: usize,
+    reset: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireBatch<'a> {
+    #[serde(flatten)]
+    recorded: &'a Batch,
+    screen_epoch: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    screen: Option<&'a [Frame]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    screen_reset: Option<bool>,
+}
+
+impl PendingBatch {
+    fn serialize(&self, active_epoch: u64) -> Result<Vec<u8>> {
+        if let Some(screen) = &self.screen {
+            if screen.epoch == active_epoch {
+                return Ok(serde_json::to_vec(&WireBatch {
+                    recorded: &self.recorded,
+                    screen_epoch: screen.epoch,
+                    screen: (!screen.frames.is_empty()).then_some(screen.frames.as_slice()),
+                    screen_reset: screen.reset.then_some(true),
+                })?);
+            }
+        }
+        Ok(serde_json::to_vec(&self.recorded)?)
+    }
 }
 
 #[derive(Deserialize)]
 struct Ack {
     next: u64,
+    #[serde(rename = "screenEpoch")]
+    screen_epoch: Option<u64>,
 }
 
 pub struct Broadcast {
@@ -63,8 +102,11 @@ pub struct Broadcast {
     failure: Option<String>,
     failure_shown: bool,
     filter: PublicCast,
+    control: bool,
     frames: Vec<Frame>,
     frame_bytes: usize,
+    screen_epoch: Arc<AtomicU64>,
+    screen: Option<ScreenBatch>,
     next: u64,
 }
 
@@ -76,6 +118,7 @@ impl Broadcast {
         header: &Value,
         recovery: Option<PathBuf>,
         redactor: Redactor,
+        control: bool,
     ) -> Result<Self> {
         let mut spool = if let Some(path) = recovery.as_ref() {
             let file = create_private(path).map_err(|error| {
@@ -90,7 +133,10 @@ impl Broadcast {
             None
         };
         let worker_spool = spool.as_ref().map(File::try_clone).transpose()?;
-        let room: Room = match api.post("/live", json!({ "title": title, "header": header })) {
+        let mut room: Room = match api.post(
+            "/live",
+            json!({ "title": title, "header": header, "control": control }),
+        ) {
             Ok(room) => room,
             Err(error) => {
                 drop(spool);
@@ -101,6 +147,9 @@ impl Broadcast {
             }
         };
         join_address(&room.url)?;
+        room.ssh = room.ssh.filter(|command| {
+            control && command.starts_with("ssh ") && !command.chars().any(char::is_control)
+        });
         if let Some(file) = &mut spool {
             write_line(
                 file,
@@ -115,6 +164,12 @@ impl Broadcast {
         let (sender, receiver) = mpsc::sync_channel::<PendingBatch>(32);
         let cancel = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&cancel);
+        let screen_epoch = Arc::new(AtomicU64::new(if control {
+            room.screen_epoch.unwrap_or(NO_SCREEN_EPOCH)
+        } else {
+            NO_SCREEN_EPOCH
+        }));
+        let active_epoch = Arc::clone(&screen_epoch);
         let route = room_path(&room.id);
         let worker = thread::spawn(move || {
             // Hold the same open-file lock while any queued request can still run.
@@ -123,8 +178,17 @@ impl Broadcast {
                 if stopped.load(Ordering::Relaxed) {
                     break;
                 }
-                send(&api, &route, batch.seq, &batch.json, false)
+                let json = batch
+                    .serialize(active_epoch.load(Ordering::Acquire))
                     .map_err(|error| error.to_string())?;
+                let ack = send(&api, &route, batch.recorded.seq, &json, false)
+                    .map_err(|error| error.to_string())?;
+                if control {
+                    active_epoch.store(
+                        ack.screen_epoch.unwrap_or(NO_SCREEN_EPOCH),
+                        Ordering::Release,
+                    );
+                }
             }
             Ok(())
         });
@@ -139,8 +203,11 @@ impl Broadcast {
             failure: None,
             failure_shown: false,
             filter: PublicCast::new(redactor),
+            control,
             frames: Vec::new(),
             frame_bytes: 0,
+            screen_epoch,
+            screen: None,
             next: 0,
         })
     }
@@ -149,21 +216,76 @@ impl Broadcast {
         &self.path
     }
 
+    pub fn control(&self) -> bool {
+        self.control
+    }
+
+    pub fn screen_gap(&mut self) {
+        // The next guest screen must not continue an escape sequence that spans the gap.
+        let epoch = self.screen_epoch.load(Ordering::Acquire);
+        self.screen = (epoch != NO_SCREEN_EPOCH && self.sender.is_some()).then_some(ScreenBatch {
+            epoch,
+            reset: true,
+            ..ScreenBatch::default()
+        });
+    }
+
+    fn screen_frame(&mut self, frame: &Frame) -> Result<()> {
+        let epoch = self.screen_epoch.load(Ordering::Acquire);
+        if epoch == NO_SCREEN_EPOCH || self.sender.is_none() {
+            return Ok(());
+        }
+        if self
+            .screen
+            .as_ref()
+            .is_some_and(|screen| screen.epoch != epoch)
+        {
+            self.screen = None;
+        }
+        if self
+            .screen
+            .as_ref()
+            .is_some_and(|screen| screen.reset || screen.bytes + frame.2.len() > MAX_FRAME_BYTES)
+        {
+            self.flush(false)?;
+        }
+        let screen = self.screen.get_or_insert_with(|| ScreenBatch {
+            epoch,
+            ..ScreenBatch::default()
+        });
+        screen.frames.push(frame.clone());
+        screen.bytes += frame.2.len();
+        Ok(())
+    }
+
     pub fn frame(&mut self, frame: &Frame) -> Result<()> {
+        if self.control && matches!(frame.1.as_str(), "o" | "r") {
+            self.screen_frame(frame)?;
+        }
         if let Some(frame) = self.filter.frame(frame) {
-            if self.frame_bytes + frame.2.len() > 96 * 1024 {
+            if self.frame_bytes + frame.2.len() > MAX_FRAME_BYTES {
                 self.flush(false)?;
             }
             self.frame_bytes += frame.2.len();
             self.frames.push(frame);
         }
-        if self.frames.len() >= 32 {
+        if self.frames.len() >= MAX_FRAMES
+            || self
+                .screen
+                .as_ref()
+                .is_some_and(|screen| screen.frames.len() >= MAX_FRAMES)
+        {
             self.flush(false)?;
         }
         Ok(())
     }
 
-    pub fn tick(&mut self) -> Result<Option<String>> {
+    pub fn tick(&mut self, at: f64) -> Result<Option<String>> {
+        if self.control {
+            if let Some(prompt) = self.filter.prompt(at) {
+                self.frames.push(prompt);
+            }
+        }
         self.flush(false)?;
         if self.worker.as_ref().is_some_and(JoinHandle::is_finished) {
             self.collect_worker();
@@ -204,7 +326,7 @@ impl Broadcast {
     }
 
     fn flush(&mut self, done: bool) -> Result<()> {
-        if self.frames.is_empty() && !done {
+        if self.frames.is_empty() && self.screen.is_none() && !done {
             return Ok(());
         }
         let batch = Batch {
@@ -212,18 +334,18 @@ impl Broadcast {
             frames: std::mem::take(&mut self.frames),
             done,
         };
-        let json = serde_json::to_vec(&batch)?;
         if let Some(file) = &mut self.spool {
-            file.write_all(&json)?;
+            file.write_all(&serde_json::to_vec(&batch)?)?;
             file.write_all(b"\n")?;
         }
+        let screen = self.screen.take();
         self.frame_bytes = 0;
         self.next += 1;
 
         if let Some(sender) = &self.sender {
             match sender.try_send(PendingBatch {
-                seq: batch.seq,
-                json,
+                recorded: batch,
+                screen,
             }) {
                 Ok(()) => {}
                 Err(TrySendError::Full(_)) => {
@@ -256,13 +378,13 @@ impl Broadcast {
     }
 }
 
-fn send(api: &Api, route: &str, seq: u64, json: &[u8], replay: bool) -> Result<u64> {
+fn send(api: &Api, route: &str, seq: u64, json: &[u8], replay: bool) -> Result<Ack> {
     let expected = seq.checked_add(1).ok_or("Live sequence is out of range")?;
     let mut last_error = String::new();
     for _ in 0..3 {
         match api.post_serialized::<Ack>(route, json) {
             Ok(ack) if ack.next == expected || (replay && ack.next > expected) => {
-                return Ok(ack.next);
+                return Ok(ack);
             }
             Ok(ack) => {
                 return Err(format!(
@@ -319,7 +441,7 @@ pub fn resume(api: &Api, server: &str, path: &Path) -> Result<ResumedRoom> {
     join_address(&recovery.room.url)?;
     let route = room_path(&recovery.room.id);
     let progress = replay(&mut reader, |batch, json| {
-        send(api, &route, batch.seq, json, true)
+        send(api, &route, batch.seq, json, true).map(|ack| ack.next)
     })?;
     Ok(ResumedRoom {
         room: recovery.room,
@@ -401,6 +523,80 @@ mod tests {
     impl Drop for ScratchFile {
         fn drop(&mut self) {
             let _ = fs::remove_file(&self.0);
+        }
+    }
+
+    #[test]
+    fn screen_batch_preserves_ansi_and_stays_out_of_the_recovery_stream() {
+        let path = ScratchFile(std::env::temp_dir().join(format!(
+            "autodocs-screen-test-{}-{}",
+            std::process::id(),
+            crate::state::epoch_ms(),
+        )));
+        let (sender, receiver) = mpsc::sync_channel(2);
+        let mut broadcast = Broadcast {
+            room: Room {
+                id: "local".into(),
+                url: "https://example.test/join/local".into(),
+                ssh: None,
+                screen_epoch: Some(0),
+            },
+            path: path.0.clone(),
+            spool: Some(create_private(&path.0).unwrap()),
+            sender: Some(sender),
+            worker: None,
+            cancel: Arc::new(AtomicBool::new(false)),
+            filter: PublicCast::new(Redactor::default()),
+            failure: None,
+            failure_shown: false,
+            control: true,
+            frames: Vec::new(),
+            frame_bytes: 0,
+            screen_epoch: Arc::new(AtomicU64::new(0)),
+            screen: None,
+            next: 0,
+        };
+
+        let raw = "\x1b[2Jpassword=raw-value";
+        broadcast.frame(&Frame::new(1.0, "o", raw)).unwrap();
+        broadcast.frame(&Frame::new(1.0, "r", "90x30")).unwrap();
+        broadcast.tick(1.0).unwrap();
+        let packet = receiver.try_recv().unwrap();
+        let wire: Value = serde_json::from_slice(&packet.serialize(0).unwrap()).unwrap();
+        assert_eq!(wire["screenEpoch"], 0);
+        assert_eq!(
+            wire["screen"],
+            json!([[1.0, "o", raw], [1.0, "r", "90x30"]])
+        );
+        assert_eq!(wire["frames"], json!([[1.0, "r", "90x30"]]));
+        let rotated: Value = serde_json::from_slice(&packet.serialize(1).unwrap()).unwrap();
+        assert!(rotated.get("screen").is_none());
+        assert_eq!(rotated["frames"], wire["frames"]);
+
+        broadcast.screen_gap();
+        broadcast
+            .frame(&Frame::new(2.0, "m", crate::cast::PRIVATE_START))
+            .unwrap();
+        // Even when capture resumes before the next timer tick, the boundary
+        // and new terminal output must travel in separate requests.
+        broadcast
+            .frame(&Frame::new(3.0, "o", "public again"))
+            .unwrap();
+        broadcast.tick(3.0).unwrap();
+        let reset: Value =
+            serde_json::from_slice(&receiver.try_recv().unwrap().serialize(0).unwrap()).unwrap();
+        assert_eq!(reset["screenReset"], true);
+        assert!(reset.get("screen").is_none());
+        let resumed: Value =
+            serde_json::from_slice(&receiver.try_recv().unwrap().serialize(0).unwrap()).unwrap();
+        assert!(resumed.get("screenReset").is_none());
+        assert_eq!(resumed["screen"], json!([[3.0, "o", "public again"]]));
+        for line in fs::read_to_string(&path.0).unwrap().lines() {
+            let saved: Value = serde_json::from_str(line).unwrap();
+            assert!(saved.get("screen").is_none());
+            assert!(saved.get("screenEpoch").is_none());
+            assert!(saved.get("screenReset").is_none());
+            assert!(!line.contains("raw-value"));
         }
     }
 

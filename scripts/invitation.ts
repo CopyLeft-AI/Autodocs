@@ -25,7 +25,7 @@ export async function visit({page,base,root,token,account,frame}:GuestVisit):Pro
     }
     const filename=join(root,'rehearsal.cast')
     const title='Check the project directory'
-    const script="ls -1 examples; read -r line; printf 'Working directory confirmed.\\r\\n'"
+    const script='ls -1 examples; exec /bin/sh -i'
     await Bun.write(join(root,'examples','site.conf'),'listen 8080;\n')
     await Bun.write(join(root,'examples','index.html'),'<title>Hello</title>\n')
     let resolve_room!:(room:Room)=>void
@@ -33,7 +33,7 @@ export async function visit({page,base,root,token,account,frame}:GuestVisit):Pro
     const promise=new Promise<Room>((resolve,reject)=>{resolve_room=resolve;reject_room=reject})
     const decode=new TextDecoder()
     let received=''
-    const child=Bun.spawn([binary,'--json','record','--live','--output',filename,'--title',title,'--','/bin/sh','-c',script],{
+    const child=Bun.spawn([binary,'--json','record','--live','--control','--output',filename,'--title',title,'--','/bin/sh','-c',script],{
         cwd:root,env,terminal:{cols:80,rows:18,data:(_,chunk)=>{
             received+=decode.decode(chunk,{stream:true})
             const parts=received.split(/\r*\n/)
@@ -55,26 +55,31 @@ export async function visit({page,base,root,token,account,frame}:GuestVisit):Pro
         assert.ok(new URL(invitation.url).pathname.startsWith('/join/'))
         const feed=page.waitForResponse(async res=>{
             if(!res.url().includes('/api/join/')||res.request().method()!=='GET'||!res.ok())return false
-            const body=await res.json() as {frames:Array<[number,string,string]>}
-            return body.frames.some(f=>f[2].includes('site.conf'))
+            const body=await res.json() as {control:boolean;rawScreen?:boolean;frames:Array<[number,string,string]>}
+            return body.control&&body.rawScreen===true&&body.frames.map(f=>f[2]).join('').includes('site.conf')
         })
         await Promise.all([page.goto(invitation.url,{waitUntil:'domcontentloaded'}),feed])
         await page.getByText('Live',{exact:true}).waitFor()
         await page.locator('.xterm-screen').waitFor()
         await frame?.(1.3)
-        await page.getByLabel('Name',{exact:true}).fill('Sam')
-        const input=page.getByLabel('Message',{exact:true})
-        await input.fill('Which file sets the port?')
-        await frame?.(.9)
-        await page.getByRole('button',{name:'Send',exact:true}).click()
-        await page.getByText('Which file sets the port?',{exact:true}).waitFor()
-        await frame?.(1.2)
-        await input.fill('Inspect site.conf')
-        await frame?.(.8)
-        await page.getByRole('button',{name:'Mark here'}).click()
-        await page.getByText('Mark: Inspect site.conf',{exact:true}).waitFor()
-        await frame?.(1.1)
-        child.terminal!.write('\r')
+        await page.getByRole('button',{name:'Enable keyboard and paste'}).click()
+        const terminal=page.locator('.xterm-helper-textarea')
+        await terminal.evaluate(node=>{if(document.activeElement!==node)throw new Error('Shared terminal did not receive focus')})
+        await page.keyboard.type('printf ')
+        await page.waitForFunction(()=>document.querySelector('.xterm-rows')?.textContent?.includes('printf'))
+        await terminal.evaluate((node,text)=>{
+            const clipboardData=new DataTransfer()
+            clipboardData.setData('text/plain',text)
+            node.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}))
+        },"'%s\\n' 'Working directory confirmed.'")
+        await page.waitForFunction(()=>document.querySelector('.xterm-rows')?.textContent?.includes("'Working directory confirmed.'"))
+        await frame?.(.7)
+        await page.keyboard.press('Enter')
+        await page.waitForFunction(()=>Array.from(document.querySelectorAll('.xterm-rows > div'))
+            .some(row=>row.textContent?.trimEnd().endsWith('Working directory confirmed.')))
+        await frame?.(1.3)
+        await page.keyboard.type('exit')
+        await page.keyboard.press('Enter')
         await page.getByText('Recording ended',{exact:true}).waitFor()
         assert.equal(await child.exited,0)
         assert.ok((await Bun.file(filename).text()).includes('site.conf'))

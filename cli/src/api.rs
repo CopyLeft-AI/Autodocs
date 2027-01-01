@@ -120,16 +120,6 @@ impl Api {
         )?)?)
     }
 
-    pub fn post_message(&self, path: &str, data: impl Serialize) -> Result<()> {
-        self.post_bytes(
-            path,
-            &serde_json::to_vec(&data)?,
-            "application/json",
-            MAX_RESPONSE,
-        )?;
-        Ok(())
-    }
-
     pub fn mcp(&self, data: &[u8]) -> Result<Vec<u8>> {
         self.post_bytes(
             "/mcp",

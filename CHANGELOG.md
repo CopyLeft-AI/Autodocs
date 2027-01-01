@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Opt-in shared shells with browser and SSH keyboard access, revocable invitations and recorded terminal output
 - SSH inference with Ollama or llama.cpp, encrypted connection settings and separate connection and model tests
 - Vue and PrimeVue recording library, timeline editor, interviews, comparisons and guide publishing
 - Rust terminal recorder, live invitations, file capture, hints and playback
@@ -15,8 +16,12 @@ All notable changes to this project are documented here, following
 - [PostgreSQL storage and automatic account, recording and annotation import](documentation/migration.md)
 
 ### Fixed
+- Terminal grid scaling and line breaks in live sessions, replay and the annotation editor
 - Inference source selection, endpoint defaults, request URL preview and credential clearing
 - Linux terminal recording under directories with traversal permission only
+
+### Removed
+- Live chat and chat commands
 
 ## Previous implementation before the rewrite
 

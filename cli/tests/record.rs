@@ -112,3 +112,13 @@ fn account_only_rejects_an_explicit_file_before_contacting_the_server() {
         "{message}"
     );
 }
+
+#[test]
+fn shared_control_requires_the_explicit_live_flag() {
+    let result = Command::new(env!("CARGO_BIN_EXE_autodocs"))
+        .args(["record", "--control", "--account", "--", "/bin/true"])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("--live"));
+}

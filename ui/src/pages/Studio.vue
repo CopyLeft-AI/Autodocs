@@ -64,10 +64,7 @@
             <RouterLink :to="{path:'/search',query:{session:s.id,q:step?.command||''}}">Ask about this session</RouterLink>
         </template>
         <Interview v-if="right==='Interview'" :session="s" @seek="seek" :at="at" @reload="reload()" @sync="sync_playback"/>
-        <template v-if="right==='Details'">
-            <SessionDetails :s="s" @reload="reload()"/>
-            <BroadcastNotes :session="s" @seek="seek" @quote="quote"/>
-        </template>
+        <SessionDetails v-if="right==='Details'" :s="s" @reload="reload()"/>
         <template v-if="right==='History'">
             <small v-if="!s.history.length">No edits yet</small>
             <div v-for="(r,i) in [...s.history].reverse()" :key="i" class="stack tight">
@@ -108,13 +105,12 @@ import ReviewQueue from '../components/ReviewQueue.vue'
 import {bindings,defaults,ids,seek_frame} from '../services/shortcuts'
 import {useWorkspace} from '../stores/workspace'
 import KeyBindings from '../components/KeyBindings.vue'
-import BroadcastNotes from '../components/BroadcastNotes.vue'
 import Timeline from '../components/Timeline.vue'
 import ModelDialog from '../components/ModelDialog.vue'
 import Sharing from '../components/Sharing.vue'
 import Interview from '../components/Interview.vue'
 import {useSession} from '../stores/editor'
-import {clock,type Step,type Note,type Message} from '../../../shared-types/records'
+import {clock,type Step,type Note} from '../../../shared-types/records'
 import type {TimelineAction} from '../../../shared-types/changes'
 import {api} from '../services/api'
 import {notify} from '../services/status'
@@ -179,17 +175,10 @@ function sync_playback(t:number,play:boolean):void{
     seek(t)
     if(playing.value!==play)toggle()
 }
-/** Draft a message from the owner-only broadcast history. Publishing requires Save. */
 function terminal_quote(text:string):void{
     if(step.value)range(step.value.start,step.value.end)
     create('step')
     if(note.value)note.value.text=text
-}
-function quote(message:Message):void{
-    seek(message.at)
-    range(at.value,at.value)
-    create(message.text.startsWith('Mark: ')?'discovery':'question')
-    if(note.value)note.value.text=message.name+' · '+message.text
 }
 /** Desktop shortcuts never intercept typing, native controls or dialog navigation. */
 function keys(e:KeyboardEvent):void{

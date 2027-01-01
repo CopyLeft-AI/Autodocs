@@ -10,7 +10,7 @@
         <RouterLink :to="{path:'/search',query:{q:highlight}}">Find similar output</RouterLink>
         <button aria-label="Clear selected quotation" @click="highlight=''">Clear</button>
     </div>
-    <Playback v-if="!focus" :frames="s.recording.frames" :width="s.recording.width" :height="s.recording.height" :theme="s.recording.theme" :at="at" @selected="highlight=$event"/>
+    <Playback v-if="!focus" :frames="s.recording.frames" :width="s.recording.width" :height="s.recording.height" :theme="s.recording.theme" :at="at" :line-feed-returns="s.source==='Live recording'" @selected="highlight=$event"/>
     <section v-else class="output stack">
         <time>{{clock(a,true)}} – {{clock(b,true)}}</time>
         <AnsiText :value="selected||'No text in this range'"/>

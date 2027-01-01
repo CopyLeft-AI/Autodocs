@@ -2,7 +2,7 @@
 import {describe,it,expect,afterAll,beforeAll} from 'bun:test'
 // Ours
 import {server,signup,client,recording,first,second,type Data,type Login} from './workspace-fixture'
-import type {Guide,Answer,Session,Note,Person} from '../../shared-types/records'
+import type {Guide,Answer,Session,Note,Person,Frame,LiveInput,Room} from '../../shared-types/records'
 import type {TimelineResult} from '../../shared-types/changes'
 import {provider_cases} from './provider-cases'
 
@@ -121,20 +121,121 @@ describe('isolated AutoDocs workspace',()=>{
         await owner.response(path+'/excerpts/'+grants[0].id,'DELETE')
         await guest.response(publicPath,'GET',undefined,410)
     })
-    it('should give a temporary spectator read and mark access with exactly-once packet delivery',async()=>{
+    it('should give a temporary spectator view-only access with exactly-once packet delivery',async()=>{
         const invite=await owner.send<{id:string;url:string}>('/live',{title:'Terminal',header:{version:2,width:80,height:20}},201)
         const room='/live/'+invite.id,link=new URL(invite.url).pathname
-        const packet={seq:0,frames:[[0.5,'o','hello\n']]}
-        await owner.send(room,packet)
+        const packet:{seq:number;frames:Frame[]}={seq:0,frames:[[0.5,'o','hello\n']]}
+        await owner.send(room,{...packet,screen:[[.4,'o','View-only screen must be ignored']],screenEpoch:1})
         await owner.send(room,packet)
         await owner.response(room,'POST',{seq:0,frames:[]},409)
-        expect((await guest.get<{frames:unknown[]}>(link)).frames).toHaveLength(1)
-        await guest.send(link+'/messages',{name:'Viewer',at:.5,text:'Mark: output'})
+        const view=await guest.get<Room>(link)
+        expect(view.frames).toEqual(packet.frames)
+        expect(view.control).toBeFalse()
+        expect(view.rawScreen).toBeUndefined()
+        await guest.response(link+'/input','POST',{data:'pwd\r'},403)
+        await guest.response(link+'/messages','POST',{text:'Retired chat'},404)
+        await owner.response(room+'/input','GET',undefined,403)
+        const replacement=await owner.send<{url:string}>(room+'/link',{revoke:false,control:true})
+        const renewed=new URL(replacement.url).pathname
+        expect((await guest.get<Room>(renewed)).control).toBeFalse()
         await owner.send(room+'/link',{revoke:true})
-        await guest.response(link,'GET',undefined,410)
+        await guest.response(renewed,'GET',undefined,410)
         await owner.send(room,{seq:1,frames:[],done:true})
         expect((await owner.get<Session>('/sessions/'+invite.id)).live).toBeFalse()
-        expect(await owner.get<unknown[]>(room+'/messages')).toHaveLength(1)
+    })
+    it('should deliver ordered input only to the opted-in recorder and revoke queued input',async()=>{
+        const invite=await owner.send<{id:string;url:string}>('/live',{title:'Shared shell',control:true,header:{version:2,width:80,height:20}},201)
+        const room='/live/'+invite.id,link=new URL(invite.url).pathname,input=link+'/input'
+        expect((await guest.get<Room>(link)).control).toBeTrue()
+        await guest.response(room+'/input','GET',undefined,401)
+        await viewer.response(room+'/input','GET',undefined,404)
+        await guest.response(input,'POST',{data:'é'.repeat(2049)},400)
+        const first=await guest.send<Pick<LiveInput,'cursor'>>(input,{data:'p'},202)
+        const second=await guest.send<Pick<LiveInput,'cursor'>>(input,{data:'wd\r'},202)
+        expect(second.cursor).toBeGreaterThan(first.cursor)
+        const read=(after:number)=>owner.get<LiveInput[]>(room+'/input?after='+after)
+        const expected=[{...first,data:'p'},{...second,data:'wd\r'}]
+        expect(await read(0)).toEqual(expected)
+        expect(await read(0)).toEqual(expected)
+        expect(await read(first.cursor)).toEqual(expected.slice(1))
+        await owner.send(room+'/link',{revoke:true})
+        await guest.response(input,'POST',{data:'old\r'},410)
+        expect(await read(first.cursor)).toEqual([])
+        const replacement=await owner.send<{url:string}>(room+'/link',{revoke:false})
+        const next=new URL(replacement.url).pathname
+        await guest.response(input,'POST',{data:'old\r'},410)
+        const current=await guest.send<Pick<LiveInput,'cursor'>>(next+'/input',{data:'new\r'},202)
+        expect(current.cursor).toBeGreaterThan(second.cursor)
+        await owner.send(room,{seq:0,frames:[[0,'o','one\r']]})
+        await owner.send(room,{seq:1,frames:[[1,'o','\ntwo\n'],[1,'r','94x27']],done:true})
+        const part=await guest.get<Room>(next+'?limit=1')
+        expect(part.control).toBeFalse()
+        expect(part.active).toBeFalse()
+        expect(part.ended).toBeFalse()
+        const rest=await guest.get<Room>(next+'?limit=1&offset='+part.offset)
+        expect(rest.frames).toEqual([[1,'o','\ntwo\r\n'],[1,'r','94x27']])
+        expect((await guest.get<Room>(next+'?limit=1&offset='+rest.offset)).ended).toBeTrue()
+        await guest.response(next+'/input','POST',{data:'ended\r'},409)
+        await owner.response(room+'/input','GET',undefined,409)
+    })
+    it('should keep current screen bytes off the archive and erase them on private boundaries, rotation and completion',async()=>{
+        const invite=await owner.send<{id:string;url:string;screenEpoch:number}>('/live',{
+            title:'Transient screen',control:true,header:{version:2,width:80,height:20}},201)
+        const room='/live/'+invite.id,link=new URL(invite.url).pathname
+        const post=(value:object)=>owner.send<{next:number;screenEpoch:number}>(room,value)
+        const screenEpoch=invite.screenEpoch
+        const frames:Frame[]=[[0.2,'o','safe output\n']]
+        const screen:Frame[]=[[0.1,'o','\u001b[35mBEFORE_ENTER\u001b[0m\n']]
+        const first=await post({seq:0,frames,screen,screenEpoch})
+        const raw=await guest.get<Room>(link)
+        expect(raw.rawScreen).toBeTrue()
+        expect(raw.frames).toEqual(screen)
+        expect(raw.screenReset).toBeTrue()
+        expect((await owner.get<Room>(room)).frames).toEqual([[0.2,'o','safe output\r\n']])
+        expect(await post({seq:0,frames,screen:[[0.1,'o','DUPLICATE']],screenEpoch})).toEqual(first)
+        expect((await guest.get<Room>(link+'?screenAfter='+raw.screenOffset)).frames).toEqual([])
+
+        await post({seq:1,frames:[[0.3,'m','Private interval started']],screen:[[0.3,'o','DISCARD_ON_RESET']],screenEpoch,screenReset:true})
+        const reset=await guest.get<Room>(link+'?screenAfter='+raw.screenOffset)
+        expect(reset.screenReset).toBeTrue()
+        expect(reset.frames).toEqual([])
+        expect((await guest.get<Room>(link)).frames).toEqual([])
+        await post({seq:2,frames:[[0.4,'m','Private interval ended']],screen:[[0.4,'o','AFTER_PRIVATE']],screenEpoch})
+        expect((await guest.get<Room>(link+'?screenAfter='+reset.screenOffset)).frames).toEqual([[0.4,'o','AFTER_PRIVATE']])
+
+        const rotated=await owner.send<{url:string}>(room+'/link',{revoke:false})
+        const replacement=new URL(rotated.url).pathname
+        await guest.response(link,'GET',undefined,410)
+        const changed=await post({seq:3,frames:[],screen:[[0.5,'o','STALE_EPOCH']],screenEpoch})
+        expect(changed.screenEpoch).not.toBe(screenEpoch)
+        expect(JSON.stringify(await guest.get<Room>(replacement))).not.toContain('STALE_EPOCH')
+        expect(JSON.stringify(await guest.get<Room>(replacement))).not.toContain('AFTER_PRIVATE')
+        await post({seq:4,frames:[],screen:[[0.6,'o','NEW_INVITATION']],screenEpoch:changed.screenEpoch})
+        expect((await guest.get<Room>(replacement)).frames).toEqual([[0.6,'o','NEW_INVITATION']])
+        await post({seq:5,frames:[],screen:[[0.7,'o','LATE_OUTPUT']],screenEpoch:changed.screenEpoch,done:true})
+        const ended=await guest.get<Room>(replacement)
+        expect(ended.rawScreen).toBeUndefined()
+        expect(ended.ended).toBeTrue()
+        const saved=await (await owner.response('/sessions/'+invite.id+'/cast')).text()
+        expect(saved).toContain('safe output')
+        for(const sentinel of ['BEFORE_ENTER','DISCARD_ON_RESET','AFTER_PRIVATE','STALE_EPOCH','NEW_INVITATION','LATE_OUTPUT'])
+            expect(saved).not.toContain(sentinel)
+    })
+    it('should reset a lagging control guest at the retained terminal size when raw screen history drops',async()=>{
+        const invite=await owner.send<{id:string;url:string;screenEpoch:number}>('/live',{
+            title:'Screen ring',control:true,header:{version:2,width:80,height:20}},201)
+        const room='/live/'+invite.id,link=new URL(invite.url).pathname,screenEpoch=invite.screenEpoch
+        const post=(seq:number,screen:unknown[])=>owner.send(room,{seq,frames:[],screen,screenEpoch})
+        await post(0,[[0,'r','94x27']])
+        const original=await guest.get<Room>(link)
+        await post(1,[[1,'o','A'.repeat(145000)]])
+        await post(2,[[2,'o','B'.repeat(145000)]])
+        const retained=await guest.get<Room>(link+'?screenAfter='+original.screenOffset+'&limit=1')
+        expect(retained.screenReset).toBeTrue()
+        expect([retained.width,retained.height]).toEqual([94,27])
+        expect(retained.frames.map(frame=>frame[2].slice(0,1))).toEqual(['B'])
+        expect((await guest.get<Room>(link+'?screenAfter='+retained.screenOffset)).frames).toEqual([])
+        await owner.send(room,{seq:3,frames:[],done:true})
     })
     it('should cite a successful repeat and separate document versions by account',async()=>{
         const path=await upload(first)

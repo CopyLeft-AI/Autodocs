@@ -78,16 +78,23 @@ If you record only to your account, there is no local copy to recover.
 autodocs record --live --output repair.cast --title 'Fix the local web server'
 ```
 
-Share the printed browser join URL with your intended viewers. The local cast records the terminal, while the browser sees redacted text and resize and mark events. Complete output lines are sent during capture. An unfinished line such as a shell prompt appears when its line finishes or the recording stops. Viewers can use the live chat and marks. The host keeps control of the recorded terminal.
+Share the printed browser join URL with your intended viewers. The local cast records the terminal. The browser receives redacted text, resize events and recorder marks. View-only broadcasts send complete output lines as they arrive and send the last unfinished line when recording stops.
 
 ```sh
 autodocs live join 'https://autodocs.example.org/join/INVITATION_TOKEN' --open
-autodocs live messages ROOM
-autodocs live chat ROOM 'Can you show the response headers?'
-autodocs live mark ROOM --at 42.5 'Response headers'
 ```
 
-Replace the example URL with the invitation and `ROOM` with the room identifier. Times are seconds since recording began. The `--open` flag uses the desktop's browser opener. Without it, the command prints the link.
+To share control of the same shell, explicitly add `--control`.
+
+```bash
+autodocs record --live --control --output repair.cast
+```
+
+Anyone with the invitation can see the full live terminal output and run commands as your shell user. Share it only with people you trust, and pause before handling secrets. Open the browser join URL or run the printed SSH join command if the server provides one.
+
+Guests see typing, cursor movement and full-screen terminal apps as they happen. The account recording and live recovery file still use redacted text. The local cast records what the host sees while capture is active. Pausing or starting a private interval clears the shared screen and suspends guest input while you keep using the shell. Recorder shortcuts stay on the host.
+
+Replace the example URL with the invitation. The `--open` flag opens it in your browser. Without it, the command prints the link.
 
 If sign-in or room setup fails, the local cast continues. The command reports the live failure after saving the cast. If delivery stops after opening a room, the redacted batches stay in `repair.cast.live.jsonl`. Once the recording has stopped and the server is available, resume the same room from that file.
 

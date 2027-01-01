@@ -1,4 +1,4 @@
-import type {Summary,Session,Note,Person,Answer,Room,Guide,Question,Layer,Message} from '../../../shared-types/records'
+import type {Summary,Session,Note,Person,Answer,Room,Guide,Question,Layer,LiveInvitation} from '../../../shared-types/records'
 import type {Settings,Job,RunOptions,Diagnostics} from '../../../shared-types/models'
 import type {TimelineAction,TimelineResult} from '../../../shared-types/changes'
 import type {DirectorySettings,IdentityPolicy} from '../../../shared-types/providers'
@@ -81,10 +81,9 @@ export const api={
     accessGroups:(s:Session)=>call<{available:string[];granted:{team:string;role:string;until:number}[]}>(url(s.id)+'/groups'),
     groupShare:(s:Session,team:string,role:string,days=0)=>call(url(s.id)+'/groups','POST',{team,role,days}),
     share:(s:Session,email:string,role:string,days=0)=>call(url(s.id)+'/shares','POST',{email,role,days}),
-    discussion:(s:Session)=>call<Message[]>('/live/'+s.id+'/messages'),
-    room:(path:string,offset:number)=>call<Room>(path+'?offset='+offset),
-    message:(path:string,name:string,text:string,at:number)=>call(path+'/messages','POST',{name,text,at}),
-    link:(id:string,revoke:boolean)=>call<{url:string}>('/live/'+id+'/link','POST',{revoke}),
+    room:(path:string,offset:number,screenAfter:number)=>call<Room>(path+'?offset='+offset+'&screenAfter='+screenAfter),
+    terminalInput:(path:string,data:string)=>call<{cursor:number}>(path+'/input','POST',{data}),
+    link:(id:string,revoke:boolean)=>call<LiveInvitation>('/live/'+id+'/link','POST',{revoke}),
     settings:()=>call<Settings>('/settings'),
     configure:(v:Settings)=>call<Settings>('/settings','PUT',v),
     restoreSettings:()=>call<Settings>('/settings/restore','POST',{}),
