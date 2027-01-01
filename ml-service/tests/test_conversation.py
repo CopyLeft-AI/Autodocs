@@ -18,6 +18,7 @@ import dummy_inference
 import model0
 import model1
 import parser0
+from llamacpp_chat import AnswerTooLong
 from config import ConfigError, StepConfig, empty_file_config, resolve
 from job_runner import JobRunner
 from job_store import JobStore
@@ -125,7 +126,7 @@ def test_the_rest_is_read_again_when_the_model_stops_early(monkeypatch):
 
 
 @pytest.mark.parametrize("problem", [
-    RuntimeError("llama.cpp response exceeded max_tokens"),
+    AnswerTooLong("half an ans"),
     httpx.HTTPStatusError("too long", request=httpx.Request("POST", "http://llama.test"), response=httpx.Response(400)),
     "I cannot do that.",
 ])
@@ -158,6 +159,62 @@ def test_control_codes_before_the_first_text_are_no_segment(monkeypatch):
     ))
     starts, _ = split(chunks_of(cast), dummy_inference.split_answer, monkeypatch)
     assert starts == [0, 2]
+
+
+PASTE = "cat > x.sh <<'EOF'\r" + "".join(f"echo 'line {n} of a pasted script'\r" for n in range(300)) + "EOF"
+
+
+def pasted_recording():
+    events = [["o", PROMPT], ["i", f"\x1b[200~{PASTE}\x1b[201~"], ["o", "\x1b[7m" + PASTE.replace("\r", "\r\n") + "\x1b[27m"],
+              ["i", "\r"], ["o", "\r\n\x1b[?2004l\r"], ["o", PROMPT]]
+    return "\n".join([json.dumps({"version": 2}), *(json.dumps([n / 10, *event]) for n, event in enumerate(events))])
+
+
+def test_a_pasted_script_is_short_enough_to_be_copied():
+    chunks = chunks_of(pasted_recording())
+    prompt = conversation.build_split_prompt(chunks, 0, len(chunks))
+    recording_part = prompt.rpartition("### RECORDING, line ")[2]
+    assert len(recording_part) < 1500
+    assert "cat &gt; x.sh" in recording_part and "EOF</user_input>" in recording_part
+    assert "characters left out" in recording_part and "[200~" not in recording_part
+    typed = conversation.typed_text(parser0.cast_to_xml(pasted_recording(), strip_controls=True))
+    assert typed.startswith("cat > x.sh <<'EOF'\necho 'line 0") and typed.endswith("EOF") and len(typed) < 300
+
+
+def test_a_model_that_never_stops_costs_little_and_its_segments_count(monkeypatch):
+    cast, _ = recording(("ls", ["a\r\n"]))
+    limits = []
+
+    async def endless(client, prompt, step, **_):
+        limits.append(step.max_tokens)
+        raise AnswerTooLong(dummy_inference.split_answer(prompt) + "\nx: \"y\" on line 10")
+
+    monkeypatch.setattr(conversation, "complete", endless)
+
+    async def run():
+        return [i async for i, _, new in model0.stream_boundary_decisions(chunks_of(cast), None, step=step()) if new]
+
+    assert asyncio.run(run()) == [0, 1, 7, 8]
+    assert max(limits) <= 200 + 40 * 9
+
+
+@pytest.mark.parametrize("answer, label", [
+    ('{"input": "ls", "annotation": "List files", "depth": 0}\n{"input": "ls", "annot', "List files"),
+    ('{"input": "ls ls ls ls ls', "No label: the model gave no usable answer."),
+])
+def test_an_endless_label_does_not_fail_the_job(monkeypatch, answer, label):
+    limits = []
+
+    async def endless(client, prompt, step, **_):
+        limits.append(step.max_tokens)
+        raise AnswerTooLong(answer)
+
+    monkeypatch.setattr(model1, "generate", endless)
+    event = model1.Event(0, event_of(*"ls\r"))
+    assert asyncio.run(model1.annotate_one([event], 0, None, step("annotate", max_tokens=2000))) == {"depth": 0, "summary": label}
+    assert set(limits) == {conversation.LABEL_TOKENS}
+    with pytest.raises(AnswerTooLong):
+        asyncio.run(model1.annotate_one([event], 0, None, step("annotate", max_tokens=2000, prompt_style="trained")))
 
 
 def test_line_numbers_are_read_strictly():
@@ -202,6 +259,7 @@ def event_of(*keys):
     (["l", "s", "\x1b[D", "x", "\r"], None),
     (["\x1b[A", "\r"], None),
     (["c", "d", "\t", "\r"], None),
+    (["\x1b[200~ls\rpwd\x1b[201~", "\r"], "ls\npwd"),
     (["[", "A", "]", "\r"], "[A]"),
     (["l", "s", "\x15", "p", "s", "\r"], None),
     (["l", "x", "\b", "s", "\r"], None),

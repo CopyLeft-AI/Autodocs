@@ -16,6 +16,8 @@ CONTROL_CODE_RE = re.compile(
 )
 # The beginning of a code whose rest arrives with the next output.
 UNFINISHED_CODE_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]{0,1000}\x1b?|[ -/]*)$")
+# A terminal puts these around text that was pasted.
+PASTE_MARK_RE = re.compile(r"\x1b\[20[01]~")
 INVALID_XML_RE = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F]")
 
 
@@ -76,6 +78,8 @@ def parse_recording(lines, strip_annotations: bool = False, strip_controls: bool
         timestamp, event_type, content = event[0], event[1], event[2]
         if event_type == "i":
             elem = ET.SubElement(root, "user_input")
+            if strip_controls:
+                content = PASTE_MARK_RE.sub("", content)
         elif event_type == "o":
             elem = ET.SubElement(root, "system_output")
             if strip_controls:

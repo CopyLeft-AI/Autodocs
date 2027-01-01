@@ -10,17 +10,17 @@ default MODEL_ID). Prompt text and few-shot block are copied verbatim.
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Awaitable, Callable, Dict, List, Optional, Tuple
 
 from lxml import etree
 import httpx
 
 from cloudtemple import chat_completion
-from llamacpp_chat import chat_completion as llama_chat_completion
+from llamacpp_chat import AnswerTooLong, chat_completion as llama_chat_completion
 from inference_retry import InferenceTarget, inference_target
 from inference_retry import IncompleteInferenceResponse, run_inference, subject
-from conversation import build_label_prompt, typed_text
+from conversation import LABEL_TOKENS, build_label_prompt, typed_text
 from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from config import StepConfig, load_config
 from context_window import estimate_tokens, history_budget, newest_that_fit
@@ -421,6 +421,9 @@ async def annotate_one(
     event after `upto`, events can be appended while earlier ones are annotated.
     """
     step = step or load_config().steps["annotate"]
+    conversation = step.prompt_style == "conversation"
+    if conversation:
+        step = replace(step, max_tokens=min(step.max_tokens, LABEL_TOKENS))
     success = False
     invalid_response_seen = False
     text = ""
@@ -451,18 +454,32 @@ async def annotate_one(
                 success = True
                 break
             invalid_response_seen = True
+        except AnswerTooLong as error:
+            if not conversation:
+                raise
+            invalid_response_seen = True
+            # Models sometimes give the label and then keep writing.
+            if parse_depth_summary_pairs(error.partial):
+                text = error.partial
+                success = True
+                break
         except httpx.HTTPStatusError as e:
             if e.response.status_code in (400, 413) or "context" in e.response.text.lower():
                 continue
             raise
 
     if not success:
-        if invalid_response_seen:
+        if invalid_response_seen and conversation:
+            # One label is not worth the whole job. Say so instead of guessing;
+            # the person can write it in the editor.
+            text = '{"annotation": "No label: the model gave no usable answer.", "depth": 0}'
+        elif invalid_response_seen:
             raise RuntimeError(
                 f"Model 1 returned no valid annotation JSON for event {upto} "
                 "after all attempts."
             )
-        text = '{"annotation": "Event payload too large for context window.", "depth": 0}'
+        else:
+            text = '{"annotation": "Event payload too large for context window.", "depth": 0}'
 
     pairs = parse_depth_summary_pairs(text)
     if not pairs:
