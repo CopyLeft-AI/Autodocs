@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 
 import config as service_config
 import branches
+import marks
 import model0
 import model1
 import parser0
@@ -220,6 +221,12 @@ async def process_recording(body: RecordingRequest):
             preds = await model1.annotate_events(events, client, step=annotate_step)
             found = []
             if annotate_step.prompt_style == "conversation":
+                try:
+                    found_marks, _ = await marks.find_marks(events, client, annotate_step, first_index=len(events))
+                    if found_marks:
+                        found.append(marks.marks_line(len(events), found_marks))
+                except (httpx.HTTPError, RuntimeError):
+                    logger.exception("the marks for errors are missing; all events are kept")
                 try:
                     async for branch in branches.find_branches(events, client, annotate_step):
                         found.append(branches.branch_line(branch))

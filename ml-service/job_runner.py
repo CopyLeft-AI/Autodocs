@@ -7,11 +7,13 @@ import logging
 import os
 import random
 from datetime import datetime, timezone
+from typing import Awaitable, Callable
 
 import httpx
 
 from cloudtemple import parse_retry_after_seconds
 import branches
+import marks
 import model0
 import model1
 import parser0
@@ -357,7 +359,7 @@ class JobRunner:
         await self.store.stage(job_id, "finalize", 1, "Formatting results for the AutoDocs application.")
         outcome = "Analysis results are ready to save."
         if annotate_step.prompt_style == "conversation":
-            outcome = await self._add_branches(job_id, control, events, predictions, annotate_step)
+            outcome = await self._look_back(job_id, control, events, predictions, annotate_step)
         result = {
             "models": models_used(boundary_step, annotate_step),
             "content": predictions,
@@ -366,40 +368,63 @@ class JobRunner:
         await self.store.complete_stage(job_id, "finalize", outcome)
         await self.store.completed(job_id, result)
 
-    async def _add_branches(self, job_id: str, control: JobControl, events: list[model1.Event], predictions: list[str], step: StepConfig) -> str:
-        """Ask Model 1 which events belong together, and add those annotations too.
+    async def _look_back(self, job_id: str, control: JobControl, events: list[model1.Event], predictions: list[str], step: StepConfig) -> str:
+        """Ask Model 1 about all events together: what went wrong, and which belong together.
 
-        The events took hours to describe; they are kept when this last step fails.
+        The events took hours to describe; they are kept when one of this fails.
         """
-        count = 0
+        found = ""
 
         async def report(purpose: str) -> None:
-            await self.store.progress(job_id, "finalize", 0, 1, f"{purpose}; found {count} branches so far.")
+            await self.store.progress(job_id, "finalize", 0, 1, f"{purpose}{found}.")
 
         async def report_inference(kind: str, detail: str) -> None:
             await self.store.record_inference(job_id, kind, detail)
+
+        async def add(line: str) -> None:
+            predictions.append(line)
+            await self.store.add_annotation(job_id, line)
+
+        async def attempt(name: str, work: Callable[[], Awaitable[str]]) -> str:
+            try:
+                return await work()
+            except (httpx.HTTPError, RuntimeError) as error:
+                if contains_trace_persistence_error(error):
+                    raise
+                logger.exception("job %s: the %s are incomplete", job_id, name)
+                return f"The {name} are incomplete ({type(error).__name__}). All events are kept."
 
         observer_token = observer.set(report_inference)
         checkpoint_token = checkpoint.set(control.checkpoint)
         try:
             async with httpx.AsyncClient() as client, record_job_inference(self.store, job_id):
-                async for branch in branches.find_branches(
-                    events, client, step,
-                    before_request=control.checkpoint, on_request=report, defer_long_retries=True,
-                ):
-                    count += 1
-                    line = branches.branch_line(branch)
-                    predictions.append(line)
-                    await self.store.add_annotation(job_id, line)
-        except (httpx.HTTPError, RuntimeError) as error:
-            if contains_trace_persistence_error(error):
-                raise
-            logger.exception("job %s: branches are incomplete", job_id)
-            return f"The branches are incomplete ({type(error).__name__}); found {count}. All events are kept."
+                options = dict(before_request=control.checkpoint, on_request=report, defer_long_retries=True)
+                next_index = len(events)
+
+                async def mark() -> str:
+                    nonlocal next_index
+                    # Numbers of requests that failed are not used again.
+                    first_index, next_index = next_index, next_index + len(events) + 1
+                    found_marks, requests = await marks.find_marks(events, client, step, first_index=first_index, **options)
+                    next_index = first_index + requests
+                    if found_marks:
+                        await add(marks.marks_line(first_index, found_marks))
+                    count = list(found_marks.values()).count(marks.ERROR)
+                    return f"Marked {count} error{'' if count == 1 else 's'}."
+
+                async def group() -> str:
+                    nonlocal found
+                    count = 0
+                    async for branch in branches.find_branches(events, client, step, first_index=next_index, **options):
+                        count += 1
+                        found = f"; found {count} branches so far"
+                        await add(branches.branch_line(branch))
+                    return f"Grouped the annotations into {count} branches."
+
+                return f"{await attempt('marks for errors', mark)} {await attempt('branches', group)}"
         finally:
             checkpoint.reset(checkpoint_token)
             observer.reset(observer_token)
-        return f"Grouped the annotations into {count} branches."
 
 
 async def run_together(*coroutines) -> None:

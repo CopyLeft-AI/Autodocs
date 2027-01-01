@@ -176,6 +176,7 @@ The rules are plain language in `prompts/`:
 - `conversation_model0.txt`: list the segments, with one example.
 - `conversation_model1.txt`: label one segment.
 - `conversation_branches.txt`: find the tasks, groups of segments that serve one goal.
+- `conversation_marks.txt`: find the errors of the person and their repair.
 - `conversation_inside.txt`: find smaller groups inside a group.
 
 Model 1 also gets the text of an input in one piece, with backspaces applied as
@@ -197,14 +198,20 @@ replaced by a guess. When Model 1 gives no usable label, the event is labelled
 When an answer begins much later than its part, the model skipped lines, and
 only these are asked again.
 
-### Branches
+### Errors, repairs and branches
 
 An input without a correction is one segment. Errors and their repair stay
 visible: `ip an`, then Backspace, then `ddr` are three segments, because the
 person does something else each time. These are the leaves. For such a leaf
 Model 1 also reads the input line before and after it.
 
-When all leaves have a label, the branches follow (`branches.py`). An input that
+When all leaves have a label, Model 1 gets the list of them and says which are
+errors of the person, and which repair them (`marks.py`, the rules are in
+`conversation_marks.txt`). It could not know this before: when it reads `ip an`,
+the Backspace is still to come. In a result this is one line
+`{"idx", "marks": [[4, "error"], [5, "repair"]]}` with the `idx` of the events.
+
+Then the branches follow (`branches.py`). An input that
 was typed with corrections, from its first key to Enter, always is a branch:
 where it begins and ends is a fact of the recording. Model 1 describes what the
 finished line does.
@@ -216,8 +223,8 @@ are no fixed kinds. So a branch can hold branches, for example an input with its
 corrections, the command with its answer, and a whole task.
 
 In a result a branch is a line `{"idx", "branch": [first, last], "summary"}`
-after the events, with the `idx` of its first and last event. If this step
-fails, the events are kept and the job is still completed.
+after the events, with the `idx` of its first and last event. If one of these
+steps fails, the events are kept and the job is still completed.
 
 Neither finding segments nor grouping them uses thinking: it made the answers
 worse. "Allow thinking" is for the labels only.

@@ -253,7 +253,7 @@ def run_job(tmp_path, monkeypatch, group_response):
     def handler(request):
         body = json.loads(request.content)
         prompt = body["messages"][0]["content"]
-        if dummy_inference.GROUP_TASK in prompt:
+        if dummy_inference.asks_for_list(prompt):
             return group_response(prompt)
         if dummy_inference.SPLIT_TASK in prompt:
             return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": dummy_inference.split_answer(prompt)}}]})
@@ -283,9 +283,12 @@ def run_job(tmp_path, monkeypatch, group_response):
 
 def test_a_job_returns_its_branches_after_its_events(tmp_path, monkeypatch):
     status, events, found = run_job(tmp_path, monkeypatch, lambda prompt: httpx.Response(
-        200, json={"choices": [{"finish_reason": "stop", "message": {"content": dummy_inference.group_answer(prompt)}}]}))
+        200, json={"choices": [{"finish_reason": "stop", "message": {"content": dummy_inference.list_answer(prompt)}}]}))
     assert found and all(line["idx"] >= len(events) and line["branch"][0] < line["branch"][1] < len(events) for line in found)
-    assert status["stages"][-1]["detail"] == f"Grouped the annotations into {len(found)} branches."
+    assert status["stages"][-1]["detail"] == f"Marked 1 error. Grouped the annotations into {len(found)} branches."
+    marked, = [line for line in map(json.loads, status["result"]["content"]) if "marks" in line]
+    assert marked == {"idx": len(events), "marks": [[4, "error"], [5, "repair"], [6, "repair"]]}
+    assert len({line["idx"] for line in [*events, marked]}) == len(events) + 1 and marked["idx"] < min(line["idx"] for line in found)
 
 
 def test_a_failure_while_grouping_keeps_the_events(tmp_path, monkeypatch):
@@ -293,3 +296,4 @@ def test_a_failure_while_grouping_keeps_the_events(tmp_path, monkeypatch):
     # The input with a correction needs no grouping, so it is there.
     assert events and [line["branch"] for line in found] == [[4, 6]]
     assert "branches are incomplete" in status["stages"][-1]["detail"]
+    assert "marks for errors are incomplete" in status["stages"][-1]["detail"]

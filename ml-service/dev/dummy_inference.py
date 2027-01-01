@@ -37,6 +37,7 @@ from fastapi.responses import StreamingResponse
 app = FastAPI(title="autodocs-dummy-inference")
 SPLIT_TASK = "### YOUR TASK: SPLIT THE RECORDING"
 GROUP_TASK = "### YOUR TASK: GROUP THE STEPS"
+MARKS_TASK = "### YOUR TASK: FIND THE ERRORS"
 stats = {"requests": 0, "inFlight": 0, "maxInFlight": 0, "model0": 0, "model1": 0, "models": {}, "lastAuthorization": None}
 
 
@@ -90,6 +91,25 @@ def model1_answer(prompt: str) -> str:
     return f'<think>Dummy reasoning for event {index}.</think>\n{json.dumps({"annotation": f"Dummy summary of event {index}", "depth": depth})}'
 
 
+def marks_answer(prompt: str) -> str:
+    """An error is what the person deletes directly afterwards; the next input repairs it."""
+    steps = re.findall(r'^(\d+)\. (person|program) "(\[Backspace)?', prompt.rpartition("### STEPS, number ")[2], re.M)
+    lines = []
+    for (number, actor, deletes), (_, _, next_deletes), after in zip(steps, steps[1:], [*steps[2:], None]):
+        if actor == "person" and next_deletes and not deletes:
+            last = int(number) + (2 if after and after[1] == "person" else 1)
+            lines.append(f"Dummy error {number}: error {number}, repair {int(number) + 1} to {last}")
+    return "\n".join(lines) or "none"
+
+
+def list_answer(prompt: str) -> str:
+    return marks_answer(prompt) if MARKS_TASK in prompt else group_answer(prompt)
+
+
+def asks_for_list(prompt: str) -> bool:
+    return GROUP_TASK in prompt or MARKS_TASK in prompt
+
+
 def group_answer(prompt: str) -> str:
     """Branches: three steps each, until few are left."""
     numbers = [int(n) for n in re.findall(r"^(\d+)\. ", prompt.rpartition("### STEPS, number ")[2], re.M)]
@@ -136,8 +156,8 @@ async def llamacpp_chat(request: Request):
             return {"choices": [{"finish_reason": "stop", "message": {"content": split_answer(prompt)}}]}
     async with tracked("model1"):
         stats["models"][body["model"]] = stats["models"].get(body["model"], 0) + 1
-        if GROUP_TASK in prompt:
-            return {"choices": [{"finish_reason": "stop", "message": {"content": group_answer(prompt)}}]}
+        if asks_for_list(prompt):
+            return {"choices": [{"finish_reason": "stop", "message": {"content": list_answer(prompt)}}]}
         text = model1_answer(prompt)
     return streamed(text)
 
@@ -148,11 +168,11 @@ async def openai_chat(request: Request):
     body = await request.json()
     prompt = body["messages"][-1]["content"]
     stats["lastAuthorization"] = request.headers.get("authorization")
-    is_group = GROUP_TASK in prompt
-    is_summary = is_group or "<target id=" in prompt
+    is_list = asks_for_list(prompt)
+    is_summary = is_list or "<target id=" in prompt
     async with tracked("model1" if is_summary else "model0"):
         stats["models"][body["model"]] = stats["models"].get(body["model"], 0) + 1
-        text = group_answer(prompt) if is_group else model1_answer(prompt) if is_summary else split_answer(prompt) if SPLIT_TASK in prompt else model0_answer(prompt)
+        text = list_answer(prompt) if is_list else model1_answer(prompt) if is_summary else split_answer(prompt) if SPLIT_TASK in prompt else model0_answer(prompt)
     if body.get("stream"):
         return streamed(text)
     return {"choices": [{"finish_reason": "stop", "message": {"content": text}}]}
