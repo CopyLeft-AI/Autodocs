@@ -91,12 +91,12 @@ def test_llamacpp_request_payloads_contain_shared_prefix(monkeypatch):
         body = json.loads(request.content)
         requests.append((request.url.path, body))
 
-        if request.url.path == "/completions":
+        if request.url.path == "/v1/chat/completions" and body["stream"] is False:
             return httpx.Response(
-                200, json={"choices": [{"text": "old event"}]}
+                200, json={"choices": [{"finish_reason": "stop", "message": {"content": "old event"}}]}
             )
 
-        if request.url.path == "/chat/completions":
+        if request.url.path == "/v1/chat/completions" and body["stream"] is True:
             content = (
                 "<think>Inspect command.</think>\n"
                 '{"annotation":"List directory contents","depth":0}'
@@ -137,16 +137,22 @@ def test_llamacpp_request_payloads_contain_shared_prefix(monkeypatch):
     assert boundary_result == "old event"
     assert '"annotation"' in annotation_result
 
-    assert requests[0][0] == "/completions"
-    assert requests[0][1]["prompt"] == raw
+    assert requests[0][0] == "/v1/chat/completions"
+    assert requests[0][1]["stream"] is False
+    prefix = "<|im_start|>user<|im_sep|>"
+    suffix = "<|im_end|><|im_start|>assistant<|im_sep|>"
+    assert requests[0][1]["messages"] == [
+        {"role": "user", "content": raw[len(prefix):-len(suffix)]}
+    ]
 
-    assert requests[1][0] == "/chat/completions"
+    assert requests[1][0] == "/v1/chat/completions"
+    assert requests[1][1]["stream"] is True
     assert requests[1][1]["messages"] == [
         {"role": "user", "content": instruction}
     ]
 
-    assert requests[0][1]["prompt"].startswith(
-        "<|im_start|>user<|im_sep|>" + COMMON_PREFIX
+    assert requests[0][1]["messages"][0]["content"].startswith(
+        COMMON_PREFIX
     )
     assert requests[1][1]["messages"][0]["content"].startswith(
         COMMON_PREFIX

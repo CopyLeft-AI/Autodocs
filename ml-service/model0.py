@@ -15,6 +15,7 @@ from typing import AsyncIterator, Awaitable, Callable, List, Optional, Tuple
 import httpx
 
 from cloudtemple import chat_completion
+from llamacpp_chat import chat_completion as llama_chat_completion
 from inference_retry import run_inference, subject
 from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from concurrency import RequestLimiter, effective_concurrency
@@ -199,10 +200,10 @@ async def _classify_chunk_once(client: httpx.AsyncClient, prompt: str, step: Ste
     """Ask the configured boundary model whether the target chunk starts an event.
 
     `step` is the boundary step configuration (default: the current config).
-    Ollama and llama.cpp receive the raw (untemplated) prompt so the literal
-    <|im_start|>/<|im_sep|>/<|im_end|> tokens from training are sent as-is,
-    bypassing their own chat templating. Chat backends (openai, cloudtemple)
-    receive the prompt as a user message.
+    Ollama receives the raw training-formatted prompt. llama.cpp and
+    OpenAI-compatible chat backends receive the user-message content after
+    removing the outer training ChatML delimiters. llama.cpp applies its own
+    model chat template; template compatibility must be validated separately.
     """
     if step.is_chat:
         prefix = "<|im_start|>user<|im_sep|>"
@@ -227,55 +228,25 @@ async def _classify_chunk_once(client: httpx.AsyncClient, prompt: str, step: Ste
 
     if step.backend == "llamacpp":
         if not step.base_url:
-            raise ValueError("The boundaries step needs a base URL for llama.cpp")
-
-        resp = await client.post(
-            f"{step.base_url}/completions",
-            json={
-                "model": step.model,
-                "prompt": prompt,
-                "stream": False,
-                "temperature": 0,
-                "top_k": 1,
-                "top_p": 1.0,
-                "repeat_penalty": 1.0,
-                "max_tokens": step.max_tokens,
-            },
-            timeout=httpx.Timeout(
-                connect=30.0,
-                read=step.timeout_seconds,
-                write=120.0,
-                pool=30.0,
-            ),
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        if isinstance(data, dict):
-            choices = data.get("choices")
-
-            if (
-                isinstance(choices, list)
-                and choices
-                and isinstance(choices[0], dict)
-                and isinstance(choices[0].get("text"), str)
-            ):
-                return choices[0]["text"].strip().lower()
-
-            content = data.get("content")
-            if "choices" not in data and isinstance(content, str):
-                return content.strip().lower()
-
-            details = (
-                f"JSON keys={list(data)}; "
-                f"error={repr(data.get('error'))[:500]}"
+            raise ValueError(
+                "The boundaries step needs a base URL for llama.cpp"
             )
-        else:
-            details = f"JSON type={type(data).__name__}"
 
-        raise RuntimeError(
-            f"Unexpected llama.cpp /completions response "
-            f"(HTTP {resp.status_code}): {details}"
+        prefix = "<|im_start|>user<|im_sep|>"
+        suffix = "<|im_end|><|im_start|>assistant<|im_sep|>"
+
+        if not prompt.startswith(prefix) or not prompt.endswith(suffix):
+            raise ValueError("Unexpected model0 prompt format")
+
+        user_prompt = prompt[len(prefix):-len(suffix)]
+
+        result = await llama_chat_completion(
+            client,
+            user_prompt,
+            step,
+            stream=False,
         )
+        return result.lower()
 
     if step.backend != "ollama":
         raise ValueError(f"Unsupported backend: {step.backend}")

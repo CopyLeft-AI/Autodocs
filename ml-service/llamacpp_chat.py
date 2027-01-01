@@ -1,0 +1,178 @@
+"""Shared OpenAI-compatible llama.cpp chat-completions client.
+
+Model 0 uses non-streaming classification, Model 1 uses streamed
+annotations. This module owns the common endpoint and response parsing.
+
+Callers must pass message content without manually inserted chat
+role delimiters: llama.cpp applies the model's chat template.
+"""
+
+import json
+from urllib.parse import urlsplit
+
+import httpx
+
+from config import StepConfig
+from inference_retry import IncompleteInferenceResponse
+
+
+def _endpoint(base_url: str) -> str:
+    base = base_url.rstrip("/")
+    parsed = urlsplit(base)
+
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.hostname
+        or parsed.query
+        or parsed.fragment
+        or parsed.username
+        or parsed.password
+    ):
+        raise ValueError("Invalid llama.cpp API base URL")
+
+    if parsed.path.endswith("/chat/completions"):
+        raise ValueError(
+            "Configure the API base URL, not the completion endpoint"
+        )
+
+    if base.endswith("/v1"):
+        return f"{base}/chat/completions"
+
+    return f"{base}/v1/chat/completions"
+
+
+def _timeout(seconds: float) -> httpx.Timeout:
+    return httpx.Timeout(
+        connect=30.0,
+        read=seconds,
+        write=120.0,
+        pool=30.0,
+    )
+
+
+async def chat_completion(
+    client: httpx.AsyncClient,
+    prompt: str,
+    step: StepConfig,
+    *,
+    stream: bool,
+) -> str:
+    """Return a chat response, rejecting truncation and incomplete streams."""
+    if step.backend != "llamacpp":
+        raise ValueError("Shared llama.cpp client requires llamacpp backend")
+
+    url = _endpoint(step.base_url)
+
+    payload = {
+        "model": step.model,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": stream,
+        "temperature": 0.0,
+        "max_tokens": step.max_tokens,
+        "repeat_penalty": 1.2 if stream else 1.0,
+    }
+
+    if not stream:
+        # Preserve Model 0's greedy decoding settings.
+        payload["top_k"] = 1
+        payload["top_p"] = 1.0
+
+        response = await client.post(
+            url,
+            json=payload,
+            timeout=_timeout(step.timeout_seconds),
+        )
+        response.raise_for_status()
+
+        data = response.json()
+        choices = data.get("choices") if isinstance(data, dict) else None
+
+        if not isinstance(choices, list) or not choices:
+            raise RuntimeError("llama.cpp returned no chat choices")
+
+        choice = choices[0]
+        if not isinstance(choice, dict):
+            raise RuntimeError("llama.cpp returned invalid chat choice")
+
+        if choice.get("finish_reason") == "length":
+            raise RuntimeError("llama.cpp response exceeded max_tokens")
+
+        message = choice.get("message")
+        content = (
+            message.get("content")
+            if isinstance(message, dict)
+            else None
+        )
+
+        if not isinstance(content, str) or not content.strip():
+            raise RuntimeError("llama.cpp returned no chat text")
+
+        return content.strip()
+
+    chunks: list[str] = []
+    finished = False
+    truncated = False
+
+    async with client.stream(
+        "POST",
+        url,
+        json=payload,
+        timeout=_timeout(step.timeout_seconds),
+    ) as response:
+        if response.is_error:
+            await response.aread()
+        response.raise_for_status()
+
+        async for line in response.aiter_lines():
+            if not line.startswith("data:"):
+                continue
+
+            data = line[5:].strip()
+
+            if data == "[DONE]":
+                finished = True
+                break
+
+            if not data:
+                continue
+
+            packet = json.loads(data)
+            choices = (
+                packet.get("choices")
+                if isinstance(packet, dict)
+                else None
+            )
+
+            if not isinstance(choices, list):
+                raise RuntimeError("llama.cpp returned invalid SSE choices")
+
+            for choice in choices:
+                if not isinstance(choice, dict):
+                    raise RuntimeError("llama.cpp returned invalid SSE choice")
+
+                reason = choice.get("finish_reason")
+
+                if reason is not None:
+                    finished = True
+                if reason == "length":
+                    truncated = True
+
+                delta = choice.get("delta")
+                content = (
+                    delta.get("content")
+                    if isinstance(delta, dict)
+                    else None
+                )
+
+                if isinstance(content, str):
+                    chunks.append(content)
+
+    if truncated:
+        raise RuntimeError("llama.cpp response exceeded max_tokens")
+
+    if not finished:
+        raise IncompleteInferenceResponse(
+            "llama.cpp closed the chat stream without a completion marker"
+        )
+
+    return "".join(chunks)
