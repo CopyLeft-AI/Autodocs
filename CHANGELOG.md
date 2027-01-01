@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Add opt-in shared terminal prompt prefix
 - Stream partial results and retry interrupted inference
 - Support selectable models and deployment settings
 - Restore the upstream analysis service with persistent inference retries

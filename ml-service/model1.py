@@ -18,6 +18,7 @@ import httpx
 
 from cloudtemple import chat_completion
 from inference_retry import IncompleteInferenceResponse, run_inference, subject
+from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from config import StepConfig, load_config
 from context_window import estimate_tokens, history_budget, newest_that_fit
 
@@ -225,7 +226,13 @@ def build_instruction(pkg: dict, summary_word_limit: int = 50) -> str:
         if neighbor_lines else ""
     )
 
-    return f"""<task>
+    common_start = (
+        COMMON_PREFIX + "\n\n"
+        if shared_terminal_prefix_enabled()
+        else ""
+    )
+
+    return f"""{common_start}<task>
 You are an expert terminal session annotator. Identify goals/subgoals and generate concise action summaries.
 </task>
 
