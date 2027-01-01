@@ -90,12 +90,39 @@ load_config() {
     export AUTODOCS_TARGET AUTODOCS_IP AUTODOCS_ALLOWED_BRANCH
 }
 
+# Nur fuer DEV auf dem tatsaechlichen Zielhost direkt ausfuehren.
+# PROD und nichtlokale Ziele behalten ihren SSH-Transport.
+is_local_dev_target() {
+    [[ "$AUTODOCS_TARGET" == "DEV" ]] || return 1
+    command -v ip >/dev/null 2>&1 || return 1
+
+    ip -o -4 addr show | awk -v target="$AUTODOCS_IP" '
+        {
+            split($4, address, "/")
+            if (address[1] == target) found = 1
+        }
+        END { exit !found }
+    '
+}
+
 ssh_prod() {
-    ssh -tt -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
-        "$PROD_SSH" "$@"
+    if is_local_dev_target; then
+        [[ "$#" -eq 1 ]] ||
+            die "Lokaler DEV-Transport erwartet genau einen Befehl."
+        bash -c "$1"
+    else
+        ssh -tt -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
+            "$PROD_SSH" "$@"
+    fi
 }
 
 ssh_prod_read() {
-    ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
-        "$PROD_SSH" "$@"
+    if is_local_dev_target; then
+        [[ "$#" -eq 1 ]] ||
+            die "Lokaler DEV-Lesetransport erwartet genau einen Befehl."
+        bash -c "$1"
+    else
+        ssh -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
+            "$PROD_SSH" "$@"
+    fi
 }
