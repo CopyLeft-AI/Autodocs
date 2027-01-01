@@ -226,6 +226,16 @@ function keys(e:KeyboardEvent):void{
     if(k==='z'&&editable.value){e.preventDefault();void revert(e.shiftKey).catch(notify)}
     return
  }
+ if(k==='?'&&!Object.values(custom.value).includes(k)){
+    e.preventDefault();help.value=true;return
+ }
+ if(left.value==='Outline'&&((k==='arrowup'&&custom.value.previous===k)||(k==='arrowdown'&&custom.value.next===k))){
+    e.preventDefault()
+    const edges=outline.value.flatMap(n=>[n.start,n.end]).sort((a,b)=>a-b)
+    const target=k==='arrowup'?edges.findLast(t=>t<at.value):edges.find(t=>t>at.value)
+    if(target!==undefined){if(playing.value)toggle();seek(target)}
+    return
+ }
  if((k===','||k==='.')&&!Object.values(custom.value).includes(k)){
     e.preventDefault()
     if(playing.value)toggle()

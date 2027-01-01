@@ -33,7 +33,7 @@
             <button class="quiet" :aria-label="(muted.has(row.id)?'Show ':'Hide ')+row.name" :aria-pressed="muted.has(row.id)" @click="mute(row.id)"><IconEyeOff v-if="muted.has(row.id)"/><IconEye v-else/></button>
         </div>
     </div>
-    <div class="trackscroll" ref="scroll" @wheel="follow=false">
+    <div class="trackscroll" ref="scroll" @wheel="wheel">
         <div ref="surface" class="surface" :style="{width:100*zoom+'%'}" @pointerdown="begin($event)" @pointermove="move" @pointerup="end" @pointercancel="drag=undefined">
             <div class="ruler">
                 <time v-for="tick in ticks" :key="tick" :style="{left:percent(tick)}">{{clock(tick,span/zoom<10)}}</time>
@@ -183,6 +183,21 @@ function end(e:PointerEvent){
  if(!d?.note)return
  if(Math.abs(e.clientX-d.x)<3||props.session.access==='viewer')emit('select',d.note)
  else emit('edit',{...d.note,start:d.start,end:d.end})
+}
+function wheel(event:WheelEvent){
+ const node=scroll.value
+ if(!node)return
+ follow.value=false
+ if(event.ctrlKey){
+    event.preventDefault()
+    const x=event.clientX-node.getBoundingClientRect().left
+    const ratio=(node.scrollLeft+x)/node.scrollWidth
+    zoom.value=Math.min(400,Math.max(1,zoom.value*(event.deltaY<0?1.25:.8)))
+    void nextTick(()=>{node.scrollLeft=ratio*node.scrollWidth-x})
+ }else if(event.shiftKey){
+    event.preventDefault()
+    node.scrollLeft+=event.deltaX||event.deltaY
+ }
 }
 function scale(factor:number){zoom.value=Math.max(1,Math.min(400,zoom.value*factor));follow.value=true}
 watch([()=>props.at,zoom,follow,short],async()=>{
