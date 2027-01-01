@@ -189,8 +189,38 @@ def test_model_1_reads_what_is_open_in_words_not_as_a_number():
     assert "  <curr_depth>-1</curr_depth>" in trained and "<still_open>" not in trained
 
 
+def event_of(*keys):
+    lines = [json.dumps([n / 10, "i", key]) for n, key in enumerate(keys)] + [json.dumps([9, "o", "no key"])]
+    return parser0.cast_to_xml("\n".join(['{"version": 2}', *lines]), strip_controls=True)
+
+
+@pytest.mark.parametrize("keys, text", [
+    ("cat nots\x7fes.txt\r", "cat notes.txt"),
+    ("tido\x7f\x7f\x7f\x7f\x7f\x7fls\r", "ls"),
+    ("a < b & c > d\r", "a < b & c > d"),
+    (["ls -la\r"], "ls -la"),
+    (["l", "s", "\x1b[D", "x", "\r"], None),
+    (["\x1b[A", "\r"], None),
+    (["c", "d", "\t", "\r"], None),
+    (["[", "A", "]", "\r"], "[A]"),
+    (["l", "s", "\x15", "p", "s", "\r"], None),
+    (["l", "x", "\b", "s", "\r"], None),
+    (["\r"], None),
+    ([], None),
+])
+def test_typed_text_is_joined_only_when_it_is_certain(keys, text):
+    assert conversation.typed_text(event_of(*keys)) == text
+
+
+def test_model_1_gets_the_typed_text():
+    event = model1.Event(0, event_of(*"df\r"))
+    package = model1.make_flush_package([event], 0)
+    assert "<typed>df</typed>" in model1.instruction_for(step("annotate"), package, False).rpartition("<inputs>")[2]
+    assert "<typed>" not in model1.instruction_for(step("annotate", prompt_style="trained"), package, False)
+
+
 def test_the_answer_of_model_1_is_understood():
-    answer = '{"input": "df", "annotation": "Check free disk space", "depth": 0}'
+    answer = '{"input": "df", "annotation": "Check free disk space", "listens": "shell", "depth": 0}'
     assert model1.parse_depth_summary_pairs(answer) == [(0, "Check free disk space")]
 
 

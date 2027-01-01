@@ -15,6 +15,7 @@ at a place chosen by this code: the last segment a request finds is read again,
 from its beginning, by the next request.
 """
 
+import html
 import re
 from dataclasses import replace
 from functools import lru_cache
@@ -41,6 +42,9 @@ TEMPLATE_TOKENS = 64
 SMALLEST_PART = 10
 
 _TIMESTAMP = re.compile(r'timestamp="[^"]*"')
+_KEY = re.compile(r"<user_input\b[^>/]*>([^<]*)</user_input>")
+_EMPTY_KEY = re.compile(r"<user_input\b[^>]*/>")
+_CUT_ESCAPE = re.compile(r"[\[O][0-9;]*[A-Za-z~]")
 _START = re.compile(r"\bon line (\d+)[ .]*$", re.MULTILINE)
 
 
@@ -184,6 +188,29 @@ async def stream_split_decisions(
             yield i, chunks[i], begins if i == first else i in starts
         begins = end == last
         first = end
+
+
+def typed_text(event_xml: str) -> Optional[str]:
+    """What the person entered in one event, written side by side.
+
+    Models misread text that arrives as one element per key. Only plain text
+    and backspaces are joined, as every terminal does. With other special keys
+    (arrows, Tab, Ctrl) the result would be a guess, so there is none.
+    """
+    parts = [html.unescape(key) for key in _KEY.findall(event_xml)]
+    # The parser drops control characters: Ctrl+U leaves an empty element, and
+    # an arrow key only the end of its escape sequence.
+    if _EMPTY_KEY.search(event_xml) or any(_CUT_ESCAPE.fullmatch(part) for part in parts):
+        return None
+    text: List[str] = []
+    for key in "".join(parts).rstrip("\r\n"):
+        if key == "\x7f":
+            del text[-1:]
+        elif key.isprintable():
+            text.append(key)
+        else:
+            return None
+    return "".join(text).strip() or None
 
 
 def build_label_prompt(inputs: str, word_limit: int) -> str:

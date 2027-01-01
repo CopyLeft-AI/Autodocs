@@ -3,7 +3,7 @@ The recording is already split into segments. Write a label for the one segment 
 
 ### RULES
 - First find out who speaks in this segment: the person or a program.
-- If the person enters something, spell it first: join the `<user_input>` keys in their order and write the result in "input". Then say what exactly this input does. The answer of the program is never in the same segment, because it is the next segment.
+- If the person enters something, `<typed>` shows the complete text without corrected typos. Copy it exactly to "input". Then say what exactly this text does. If there is no `<typed>`, join the `<user_input>` keys in their order yourself. The answer of the program is never in the same segment, because it is the next segment.
 - If a program speaks, "input" is an empty string. Say what the program shows, asks or waits for. Do not say that it changes something.
 - Describe only what is in this segment. If you do not know a command, say so instead of guessing.
 - The summaries in `<neighbor_tail>` were written by a model and can be wrong. If they disagree with the recording, trust the recording.
@@ -11,41 +11,45 @@ The recording is already split into segments. Write a label for the one segment 
 
 ### DEPTH
 "depth" says what this segment changes, not where it is. `<still_open>` names what is open now. Use it to understand which program the person talks to.
-- 0: the normal case. Nothing is opened or closed. What a program says is always 0. An input that only shows, calculates, copies or deletes something is 0, also while something else is open.
-- -1: after this input, another program waits for the next inputs of the person, such as an editor, an ssh session, a database console or a calculator.
-- 1: this input closes the program in `<still_open>`. Never use 1 if `<still_open>` is "nothing".
+First write in "listens" which program listens to the next input of the person: the shell, or a program that was opened. Then compare it with the program that listened before.
+- 0: the normal case. The same program listens as before. What a program says is always 0. An input that only shows, calculates, copies or deletes something is 0, also while something else is open.
+- -1: this input opens another program, and that program listens now, such as an editor, an ssh session or a calculator. A command that finishes by itself does not listen: the shell listens again.
+- 1: this input closes the program in `<still_open>`, and the one before it listens again. Never use 1 if `<still_open>` is "nothing".
 
 ### OUTPUT FORMAT
 Answer with exactly one JSON object and nothing else:
-{"input": "<what the person entered, or empty>", "annotation": "<summary, at most {WORDS} words>", "depth": <-1, 0 or 1>}
+{"input": "<what the person entered, or empty>", "annotation": "<summary, at most {WORDS} words>", "listens": "<program that listens next>", "depth": <-1, 0 or 1>}
 
 ### EXAMPLES
 <still_open>nothing</still_open>
 Segment: <system_output>demo@faiserver:~$ </system_output>
-Answer: {"input": "", "annotation": "Wait for the next command at the shell prompt", "depth": 0}
+Answer: {"input": "", "annotation": "Wait for the next command at the shell prompt", "listens": "shell", "depth": 0}
 
 <still_open>nothing</still_open>
+<typed>df</typed>
 Segment: <user_input>d</user_input><system_output>d</system_output><user_input>f</user_input><system_output>f</system_output><user_input>
 </user_input><system_output>
 </system_output>
-Answer: {"input": "df", "annotation": "Check free disk space", "depth": 0}
+Answer: {"input": "df", "annotation": "Check free disk space", "listens": "shell", "depth": 0}
 
 <still_open>nothing</still_open>
 Segment: <system_output>/dev/sda1  41G  12G  27G  31% /</system_output>
-Answer: {"input": "", "annotation": "Show disk usage: 31% of the main disk is used", "depth": 0}
+Answer: {"input": "", "annotation": "Show disk usage: 31% of the main disk is used", "listens": "shell", "depth": 0}
 
 <still_open>nothing</still_open>
+<typed>vi a</typed>
 Segment: <user_input>v</user_input><system_output>v</system_output><user_input>i</user_input><system_output>i</system_output><user_input> </user_input><system_output> </system_output><user_input>a</user_input><system_output>a</system_output><user_input>
 </user_input><system_output>
 </system_output>
-Answer: {"input": "vi a", "annotation": "Open the file a in the vi editor", "depth": -1}
+Answer: {"input": "vi a", "annotation": "Open the file a in the vi editor", "listens": "vi", "depth": -1}
 
 <still_open>Open the file a in the vi editor</still_open>
 Segment: <system_output>"a" 3 lines, 41 bytes</system_output>
-Answer: {"input": "", "annotation": "Show the opened file a: 3 lines", "depth": 0}
+Answer: {"input": "", "annotation": "Show the opened file a: 3 lines", "listens": "vi", "depth": 0}
 
 <still_open>Open the file a in the vi editor</still_open>
+<typed>:q</typed>
 Segment: <user_input>:</user_input><system_output>:</system_output><user_input>q</user_input><system_output>q</system_output><user_input>
 </user_input><system_output>
 </system_output>
-Answer: {"input": ":q", "annotation": "Close the vi editor", "depth": 1}
+Answer: {"input": ":q", "annotation": "Close the vi editor", "listens": "shell", "depth": 1}

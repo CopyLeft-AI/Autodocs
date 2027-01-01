@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Give Model 1 the typed text in one piece
 - Let Model 1 repeat what it reads
 - Tell Model 1 in words what is still open
 - Read recordings as a conversation

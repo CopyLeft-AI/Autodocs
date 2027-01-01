@@ -20,7 +20,7 @@ from cloudtemple import chat_completion
 from llamacpp_chat import chat_completion as llama_chat_completion
 from inference_retry import InferenceTarget, inference_target
 from inference_retry import IncompleteInferenceResponse, run_inference, subject
-from conversation import build_label_prompt
+from conversation import build_label_prompt, typed_text
 from terminal_prompt_prefix import COMMON_PREFIX, shared_terminal_prefix_enabled
 from config import StepConfig, load_config
 from context_window import estimate_tokens, history_budget, newest_that_fit
@@ -254,6 +254,9 @@ def build_inputs(pkg: dict, depth_in_words: bool = False) -> str:
         f"<still_open>{pkg['stillOpen']}</still_open>" if depth_in_words
         else f"<curr_depth>{pkg.get('currDepth', 0)}</curr_depth>"
     )
+    typed = typed_text(pkg["target_events"][0]) if depth_in_words else None
+    if typed:
+        depth += f"\n  <typed>{typed}</typed>"
     return f"""<inputs>{neighbors_block}
   {depth}
   <target_events>\n{targets_xml}\n  </target_events>
