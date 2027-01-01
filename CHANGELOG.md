@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Legacy deployment · add read-only host package preparation plan
 - Legacy deployment · automate host diagnostics, backup checks and smoke tests
 - Legacy deployment · require Node.js 22 for PR13 build
 - Legacy deployment · execute local DEV commands without SSH loopback
