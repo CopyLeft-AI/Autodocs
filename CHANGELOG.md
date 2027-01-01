@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- [Editor demonstrations](README.md) for the goal map, annotation game, terminal resizes and short pauses
 - Expose conversation setup, verification commands and settings in the analysis dialog
 - Use the local AutoDocs server by default when starting the terminal game
 - Zoom around the pointer and step between event boundaries in the tree
@@ -84,7 +85,7 @@ All notable changes to this project are documented here, following
 - Rust terminal recorder, live invitations, file capture, hints and playback
 - Per-stage inference settings, ordered model history, job controls and usage diagnostics
 - Recording migration, review history, access groups and consent controls
-- [Terminal manual](cli/USAGE.md) and [nine animated demonstrations](README.md)
+- [Terminal manual](cli/USAGE.md) and [twelve animated demonstrations](README.md)
 - [PostgreSQL storage and automatic account, recording and annotation import](documentation/migration.md)
 
 ### Fixed

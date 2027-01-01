@@ -26,7 +26,7 @@
     "smoke": "bun scripts/recording-smoke.ts",
     "browser": "bun scripts/check-browser.ts && bun scripts/check-client.ts",
     "client": "bun scripts/check-client.ts",
-    "demos": "bun scripts/main-demo.ts && bun scripts/demos.ts",
+    "demos": "bun scripts/main-demo.ts && bun scripts/demos.ts && bun scripts/review-demos.ts",
     "format": "prettier --write src shared-types ui/src scripts"
   },
   "dependencies": {
