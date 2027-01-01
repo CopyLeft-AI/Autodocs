@@ -133,6 +133,9 @@ async def chat_completion(
 
         return content.strip()
 
+    # Without this, a streamed response carries no token counts.
+    payload["stream_options"] = {"include_usage": True}
+
     if capture is not None:
         capture.record_request(prompt, payload)
 

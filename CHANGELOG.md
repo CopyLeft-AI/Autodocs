@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Inspect Model 0, count streamed tokens, English inspector
 - Erase trace files on the ML server after import
 - Make the thinking limits configurable
 - Make thinking a per-job choice and keep jobs deletable

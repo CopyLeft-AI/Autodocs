@@ -10,7 +10,7 @@ import pytest
 import model1
 from config import StepConfig, empty_file_config, resolve
 from inference_retry import InferenceTarget, inference_target, run_inference
-from inference_trace import inference_capture
+from inference_trace import ChatResponseCapture, inference_capture
 from job_runner import JobRunner
 from job_store import JobStore
 from job_trace_context import record_job_inference
@@ -142,3 +142,31 @@ def test_deleting_a_job_during_inference_leaves_no_trace(tmp_path):
 
     asyncio.run(scenario())
     assert [path for path in tmp_path.rglob("*") if path.is_file()] == []
+
+
+def test_only_streamed_requests_must_ask_for_token_counts():
+    _, streamed = run("annotate", True, stream=True)
+    _, single = run("boundaries", True, stream=False)
+    assert streamed["stream_options"] == {"include_usage": True}
+    assert "stream_options" not in single
+
+
+def test_token_counts_of_a_streamed_answer_are_captured():
+    def handler(request):
+        packets = [
+            {"choices": [{"delta": {"content": "answer"}, "finish_reason": "stop"}]},
+            {"choices": [], "usage": {"prompt_tokens": 1500, "completion_tokens": 200, "total_tokens": 1700}},
+        ]
+        return httpx.Response(200, text="".join(f"data: {json.dumps(p)}\n\n" for p in packets) + "data: [DONE]\n\n")
+
+    capture = ChatResponseCapture()
+    step = StepConfig(step="annotate", backend="llamacpp", model="m", base_url="http://llama.test", max_tokens=2000)
+
+    async def call():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await chat_completion(client, "prompt", step, stream=True, capture=capture)
+
+    assert asyncio.run(call()) == "answer"
+    seen = capture.snapshot()
+    assert (seen["prompt_tokens"], seen["completion_tokens"], seen["total_tokens"]) == (1500, 200, 1700)
+    assert "stream_options" not in capture.request_settings, "The web app only accepts known settings"
