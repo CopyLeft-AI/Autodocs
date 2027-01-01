@@ -34,6 +34,7 @@ async function call<T>(path:string,method='GET',data?:unknown,retry=true):Promis
 }
 const url=(id:string)=>'/sessions/'+encodeURIComponent(id)
 export const api={
+    game:()=>call<{score:import('../../../shared-types/game').GameScore;sessions:import('../../../shared-types/game').GameSession[]}>('/game'),
     me:()=>call<Person>('/me'),
     devices:()=>call<{label:string;id:string;expires:number}[]>('/devices'),
     device:(label:string,days:number)=>call<{token:string;expires:number}>('/devices','POST',{label,days}),

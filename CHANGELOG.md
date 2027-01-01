@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Display private review points, rank and correction counts in Account settings
 - Connect Julia’s terminal annotation game to workspace permissions, history and private scores
 - Validate the hosted summary and save the selected conversation endpoint immediately
 - Distinguish goals, errors, repairs and command outcomes in the tree
@@ -76,6 +77,7 @@ All notable changes to this project are documented here, following
 ## Previous implementation before the rewrite
 
 ### Added
+- Display private review points, rank and correction counts in Account settings
 - Connect Julia’s terminal annotation game to workspace permissions, history and private scores
 - Validate the hosted summary and save the selected conversation endpoint immediately
 - Distinguish goals, errors, repairs and command outcomes in the tree

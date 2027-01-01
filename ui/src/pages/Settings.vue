@@ -17,6 +17,14 @@
         <h3>Access</h3>
         <p>{{ws.user?.admin?'Administrator':ws.user?.configure?'Model settings editor':'Member'}}</p>
         <Devices/>
+        <section v-if="score" class="stack tight">
+            <h3>Annotation game</h3>
+            <strong>{{score.points}} points · {{score.rank.name}}</strong>
+            <progress aria-label="Progress to next rank" :value="score.rank.progress" max="1"></progress>
+            <small v-if="score.rank.next">{{score.rank.missing}} points to {{score.rank.next}}</small>
+            <small>{{score.today}} points in the last 24 hours · {{score.answers}} answers</small>
+            <small>{{score.shaped}} events created, split or joined · {{score.corrected}} corrections</small>
+        </section>
     </aside>
  </section>
  <section v-if="tab==='Analysis'&&config" class="stack" @input="schedule" @change="change">
@@ -206,6 +214,8 @@ async function set(p:Person){try{await api.setUser(p)}finally{await refresh()}}
 async function group(){await api.team(team.value);team.value=empty();await refresh()}
 async function remove(t:Team){if(confirm('Remove '+t.name+'?')){await api.deleteTeam(t.name);await refresh()}}
 async function sync(){const count=(await api.sync()).count;notify('Directory accounts checked: '+count);await refresh()}
+const score=ref<import('../../../shared-types/game').GameScore>()
+onMounted(()=>{void api.game().then(data=>{score.value=data.score}).catch(notify)})
 onMounted(async()=>{theme.value=await getTheme();config.value=await api.settings();terms.value=config.value.terms.join('\n');await refresh()})
 onUnmounted(()=>{clearTimeout(timer);if(status.value==='Unsaved')void save()})
 </script>
