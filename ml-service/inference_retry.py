@@ -87,6 +87,10 @@ checkpoint: ContextVar[Callable[[], Awaitable[None]] | None] = ContextVar(
 )
 
 
+class AnswerCutOff(RuntimeError):
+    """The model wrote until its limit. The caller uses what is there, or asks again."""
+
+
 class IncompleteInferenceResponse(RuntimeError):
     """A provider connection ended before producing a complete response."""
 
@@ -206,6 +210,14 @@ async def run_inference(step: StepConfig, operation: Callable[[], Awaitable[T]])
 
                         # A sink error must not silently discard the trace.
                         await writer(record)
+        except AnswerCutOff:
+            # Part of the normal work: if nothing can be done with it, the job itself says so.
+            if write is not None:
+                await write("inference-cut", (
+                    f"{label} · stopped after {monotonic() - started:.2f} seconds at the limit of {step.output_tokens} tokens. "
+                    "Its complete lines are used; what is missing is asked again."
+                ))
+            raise
         except Exception as error:
             detail = error_detail(error)
             if not can_retry(error) or attempt == total_attempts:

@@ -289,12 +289,17 @@ class JobRunner:
             # Extrapolate the event rate seen so far over the chunks left.
             return max(len(events) + 1, round(len(events) * total_chunks / max(progress["chunks_done"], 1))), False
 
+        def model_seconds(priority: int) -> float | None:
+            """How long the model worked for one step; only known when it does one thing at a time."""
+            return limiter.seconds.get(priority, 0.0) if limiter is not None else None
+
         async def report_annotations() -> None:
             total, final = expected_events()
             label = f"{total}" if final else f"about {total}"
             await self.store.progress(
                 job_id, "annotate", len(predictions), total,
                 f"Generated {len(predictions)} of {label} event summaries.", estimated=not final,
+                seconds=model_seconds(RequestLimiter.SUMMARY_PRIORITY),
             )
 
         async def find_boundaries(client: httpx.AsyncClient) -> None:
@@ -320,6 +325,7 @@ class JobRunner:
                     await self.store.progress(
                         job_id, "boundaries", progress["chunks_done"], total_chunks,
                         f"Checked {progress['chunks_done']} of {total_chunks} chunks; found {progress['boundaries']} event boundaries{mode}.",
+                        seconds=model_seconds(RequestLimiter.BOUNDARY_PRIORITY),
                     )
                     await report_annotations()
                     await control.checkpoint()
