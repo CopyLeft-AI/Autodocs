@@ -6,6 +6,7 @@
         <input aria-label="Playhead time" class="clock" :value="inputTime??clock(at,true)" @input="inputTime=($event.target as HTMLInputElement).value" @blur="jump" @keydown.enter.prevent.stop="finish" @keydown.esc.prevent.stop="cancel" @focus="pause" title="Enter seconds or hours:minutes:seconds">
         <time>/ {{clock(session.duration,true)}}</time>
         <select v-model.number="speed" aria-label="Playback speed"><option v-for="value of [.25,.5,1,1.5,2,4,8,16]" :key="value" :value="value">{{value}}×</option></select>
+        <label v-if="pauses.length" :title="clock(idle/1000)+' idle · '+clock(session.duration-idle/1000)+' active'"><input type="checkbox" :checked="short" @change="compress=!short">Short pauses</label>
         <label><input type="checkbox" v-model="skip">Skip idle</label>
     </div>
     <div class="actions">
@@ -58,6 +59,7 @@ import {computed,ref,watch,nextTick} from 'vue'
 import {IconEye,IconEyeOff,IconPlayerPauseFilled,IconPlayerPlayFilled,IconMinus,IconPlus} from '@tabler/icons-vue'
 import Button from 'primevue/button'
 import {clock,parse_clock,type Note,type Session} from '../../../shared-types/records'
+import {findPauses,pausedTime,shortenPauses} from '../../../shared-types/pauses'
 import {notify} from '../services/status'
 const props=defineProps<{session:Session;at:number;a:number;b:number;selected:string;playing:boolean}>()
 const speed=defineModel<number>('speed',{required:true}),skip=defineModel<boolean>('skip',{required:true}),loop=defineModel<boolean>('loop',{required:true}),zoom=defineModel<number>('zoom',{required:true})
@@ -73,8 +75,15 @@ function pin(id:string):void{
     if(pinned.value.has(id))pinned.value.delete(id)
     else pinned.value.add(id)
 }
-const span=computed(()=>Math.max(.001,props.session.duration))
-const percent=(t:number)=>100*t/span.value+'%'
+const compress=ref<boolean>()
+const pauses=computed(()=>findPauses(props.session.recording.frames.map(f=>({timeMs:f[0]*1000})),props.session.duration*1000))
+const idle=computed(()=>pausedTime(pauses.value,0,props.session.duration*1000))
+const short=computed(()=>compress.value??(idle.value>props.session.duration*500))
+const axis=computed(()=>shortenPauses(short.value?pauses.value:[],props.session.duration*1000))
+const view=(t:number)=>axis.value.toView(t*1000)/1000
+const real=(t:number)=>axis.value.toReal(t*1000)/1000
+const span=computed(()=>Math.max(.001,axis.value.durationMs/1000))
+const percent=(t:number)=>100*view(t)/span.value+'%'
 const layers=computed(()=>[...props.session.layers].sort((a,b)=>Number(pinned.value.has(b.id))-Number(pinned.value.has(a.id))).map(track=>{
  const ends:number[]=[]
  const items=props.session.notes.filter(n=>n.layer===track.id).sort((a,b)=>a.start-b.start).map(note=>{
@@ -88,11 +97,11 @@ const layers=computed(()=>[...props.session.layers].sort((a,b)=>Number(pinned.va
 const ticks=computed(()=>{
  const size=span.value/(10*zoom.value),magnitude=10**Math.floor(Math.log10(size))
  const step=([1,2,5,10].find(n=>n*magnitude>=size)??10)*magnitude
- return Array.from({length:Math.min(5000,Math.ceil(span.value/step))},(_,i)=>i*step)
+ return Array.from({length:Math.min(5000,Math.ceil(span.value/step))},(_,i)=>real(i*step))
 })
 interface Drag {time:number;x:number;note?:Note;grip?:string;start:number;end:number}
 const drag=ref<Drag>()
-const bar=(a:number,b:number)=>({left:percent(a),width:percent(Math.max(0,b-a))})
+const bar=(a:number,b:number)=>({left:percent(a),width:100*Math.max(0,view(b)-view(a))/span.value+'%'})
 function mute(id:string){if(muted.value.has(id))muted.value.delete(id);else muted.value.add(id)}
 function pause(){if(props.playing)emit('toggle')}
 const inputTime=ref<string>()
@@ -124,7 +133,7 @@ function rename(id:string):void{
 }
 function place(e:PointerEvent):number{
  const r=surface.value!.getBoundingClientRect()
- const time=Math.max(0,Math.min(props.session.duration,(e.clientX-r.left)*span.value/r.width))
+ const time=Math.max(0,Math.min(props.session.duration,real((e.clientX-r.left)*span.value/r.width)))
  if(!snap.value||e.altKey)return time
  const values=edges.value
  let a=0,b=values.length
@@ -135,7 +144,7 @@ function place(e:PointerEvent):number{
  }
  const next=values[a]??time,prev=values[a-1]??next
  const best=next-time<time-prev?next:prev
- return Math.abs(best-time)*r.width/span.value<=9?best:time
+ return Math.abs(view(best)-view(time))*r.width/span.value<=9?best:time
 }
 function begin(e:PointerEvent,note?:Note){
  if(e.button!==0)return
@@ -165,11 +174,11 @@ function end(e:PointerEvent){
  else emit('edit',{...d.note,start:d.start,end:d.end})
 }
 function scale(factor:number){zoom.value=Math.max(1,Math.min(400,zoom.value*factor));follow.value=true}
-watch([()=>props.at,zoom,follow],async()=>{
+watch([()=>props.at,zoom,follow,short],async()=>{
  if(!follow.value||drag.value)return
  await nextTick()
  const node=scroll.value;if(!node)return
- const x=node.scrollWidth*props.at/span.value
+ const x=node.scrollWidth*view(props.at)/span.value
  if(x>node.scrollLeft+node.clientWidth-22||x<node.scrollLeft+10)node.scrollLeft=Math.max(0,x-node.clientWidth*.3)
 })
 </script>

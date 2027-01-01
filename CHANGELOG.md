@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Shorten long pauses on the timeline while preserving recording timestamps
 - Stream hosted analysis jobs into the editor and release transient recordings after import
 - Import conversation events, nested goals, programs, repairs and verdicts into review timelines
 - The answer of a program stands beside the input that Model 1 judges
@@ -67,6 +68,7 @@ All notable changes to this project are documented here, following
 ## Previous implementation before the rewrite
 
 ### Added
+- Shorten long pauses on the timeline while preserving recording timestamps
 - Stream hosted analysis jobs into the editor and release transient recordings after import
 - Import conversation events, nested goals, programs, repairs and verdicts into review timelines
 - Sliding windows over earlier answers: boundary detection (Model 0) sees its previous new/old verdicts, and annotation (Model 1) sees the id, depth and summary of earlier events. Both windows are sized from the context buffer (`AUTODOCS_CONTEXT_TOKENS`); Model 0's is `AUTODOCS_BOUNDARY_HISTORY` (auto: on for Cloud Temple, off for the fine-tuned local model) and makes boundary requests sequential while on.
