@@ -189,5 +189,3 @@ async def find_outcomes(
             outcomes.update({steps[i].last: outcome for i, outcome in found.items()})
             missing = [i for i in missing if i not in found]
     return outcomes, requests
-
-

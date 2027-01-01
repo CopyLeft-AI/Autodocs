@@ -283,5 +283,3 @@ def test_cancel_paused_retry_removes_control_after_timer_cancel():
                 await runner.stop()
 
     asyncio.run(scenario())
-
-
