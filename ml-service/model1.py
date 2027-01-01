@@ -383,7 +383,7 @@ async def _generate_once(client: httpx.AsyncClient, instruction: str, step: Step
             "options": {
                 "temperature": 0.0,
                 "num_predict": step.max_tokens,
-                "repeat_penalty": 1.2,
+                "repeat_penalty": 1.2 if step.prompt_style == "trained" else 1.0,
                 # Ollama defaults to n_threads=1 unless told per request.
                 "num_thread": step.num_thread,
             },

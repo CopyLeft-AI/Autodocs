@@ -194,6 +194,25 @@ def test_the_answer_of_model_1_is_understood():
     assert model1.parse_depth_summary_pairs(answer) == [(0, "Check free disk space")]
 
 
+@pytest.mark.parametrize("style, penalty", [("trained", 1.2), ("conversation", 1.0)])
+def test_the_model_may_repeat_what_it_reads(style, penalty):
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        if "options" in seen[-1]:
+            return httpx.Response(200, json={"message": {"content": "answer"}})
+        packet = {"choices": [{"delta": {"content": "answer"}, "finish_reason": "stop"}]}
+        return httpx.Response(200, text=f"data: {json.dumps(packet)}\n\ndata: [DONE]\n\n")
+
+    async def ask(backend):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await model1.generate(client, "prompt", step("annotate", backend=backend, prompt_style=style))
+
+    assert [asyncio.run(ask(backend)) for backend in ("llamacpp", "ollama")] == ["answer", "answer"]
+    assert (seen[0]["repeat_penalty"], seen[1]["options"]["repeat_penalty"]) == (penalty, penalty)
+
+
 # --- control codes ---------------------------------------------------------
 
 @pytest.mark.parametrize("raw, shown", [
