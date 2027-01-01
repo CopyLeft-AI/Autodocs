@@ -63,7 +63,7 @@ class JobStore:
     def _stages() -> list[dict[str, Any]]:
         return [{"id": identifier, "label": label, "weight": weight, "status": "pending", "current": 0, "total": 0, "estimated": False, "detail": ""} for identifier, label, weight in STAGES]
 
-    async def create(self, job_id: str, title: str, content: str, concurrency: int | None = None, options: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def create(self, job_id: str, title: str, content: str, concurrency: int | None = None, options: dict[str, Any] | None = None, *, transient: bool = False) -> dict[str, Any]:
         """Persist source input first, then publish an observable queued job."""
         async with self._lock:
             input_path = self._input_path(job_id)
@@ -72,7 +72,7 @@ class JobStore:
             os.chmod(temporary_path, 0o600)
             temporary_path.replace(input_path)
             now = self._now()
-            state = {"id": job_id, "title": title, "status": "queued", "percent": 0, "createdAt": now, "updatedAt": now, "stages": self._stages(), "requestedConcurrency": concurrency, "options": options, "parallelRequests": 1, "startedAt": None, "pausedAt": None, "pausedSeconds": 0.0, "timeline": [{"at": now, "kind": "queued", "message": "Upload accepted; waiting for an inference worker."}], "error": None, "result": None, "traceExportReady": False}
+            state = {"id": job_id, "transient": transient, "title": title, "status": "queued", "percent": 0, "createdAt": now, "updatedAt": now, "stages": self._stages(), "requestedConcurrency": concurrency, "options": options, "parallelRequests": 1, "startedAt": None, "pausedAt": None, "pausedSeconds": 0.0, "timeline": [{"at": now, "kind": "queued", "message": "Upload accepted; waiting for an inference worker."}], "error": None, "result": None, "traceExportReady": False}
             self._write_json(self._state_path(job_id), state)
             return state
 
@@ -257,7 +257,7 @@ class JobStore:
         """Remove a failed or cancelled job, its recording and its private traces."""
         async with self._lock:
             state = self._load(job_id)
-            if state["status"] not in REMOVABLE_STATUSES:
+            if state["status"] not in REMOVABLE_STATUSES and not (state.get("transient") and state["status"] == "completed"):
                 raise ValueError("Only failed or cancelled jobs may be deleted.")
             # Traces hold private prompts, so they go first: if that fails, the
             # job is still listed and the deletion can be tried again.

@@ -11,6 +11,10 @@
     <SshSettings v-if="m.provider==='ssh'" v-model="m" :disabled="disabled" :saved="saved" :stage="stage" :profile="profile"/>
     <template v-else-if="!disabled">
       <label>Endpoint URL<InputText type="url" :model-value="m.url" @update:model-value="edit_url" :placeholder="endpoints[m.provider]" :aria-invalid="!endpoint"/></label>
+      <div v-if="m.provider==='legacy'" class="actions">
+        <Button class="quiet" label="Conversation service" @click="edit_url(new URL('/jobs',endpoint?.href||endpoints.legacy).href)"/>
+        <small>Use /jobs for live results. The service chooses both models from its config file.</small>
+      </div>
       <div class="destination" aria-live="polite">
         <code v-if="endpoint"><b>POST</b> {{destination}}</code>
         <small v-else class="bad">Use HTTPS or a local HTTP address without credentials, query parameters or fragments.</small>

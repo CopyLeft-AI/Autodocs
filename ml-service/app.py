@@ -86,7 +86,8 @@ class RecordingResponse(BaseModel):
 
 
 class JobRequest(RecordingRequest):
-    jobId: str
+    jobId: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,128}$")
+    transient: bool = False
     # Parallel model requests for a remote API; ignored for local inference.
     parallelRequests: int | None = Field(default=None, ge=1, le=MAX_PARALLEL_REQUESTS)
 
@@ -136,7 +137,7 @@ async def health():
 async def create_job(body: JobRequest):
     try:
         options = body.options.model_dump(exclude_none=True) if body.options else None
-        state = await job_store.create(body.jobId, body.title, body.content, body.parallelRequests, options)
+        state = await job_store.create(body.jobId, body.title, body.content, body.parallelRequests, options, transient=body.transient)
     except OSError as error:
         raise HTTPException(status_code=500, detail=f"Could not persist upload job: {error}") from error
     await job_runner.enqueue(body.jobId)

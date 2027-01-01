@@ -301,7 +301,17 @@ async function run(j:Work,controller:AbortController):Promise<void>{
             const release=await slots(local(m),cfg).acquire(signal)
             try{
                 check(j,signal)
-                j.preview=await hosted(s,{...m,model:j.options.annotateModel},signal,new Scrubber(cfg.terms))
+                j.preview=await hosted(s,{...m,model:j.options.annotateModel},signal,new Scrubber(cfg.terms),{
+                    options:j.options,progress(notes,percent,eta){
+                        check(j,signal)
+                        j.preview=notes
+                        j.written=notes.length
+                        j.events=Math.max(notes.length,j.total)
+                        j.scanned=Math.round(j.total*Math.min(100,percent)/100)
+                        update()
+                        if(eta!==undefined)j.eta=eta
+                    }
+                })
             }finally{release()}
             for(const n of j.preview)n.job=j.id
             j.scanned=j.total;j.written=j.events=j.preview.length
@@ -309,7 +319,7 @@ async function run(j:Work,controller:AbortController):Promise<void>{
         check(j,signal)
         db.transaction(()=>{
             const fresh=for_update(j.session,j.person,'editor')
-            attachLayer(fresh,j.config.annotate.provider==='rules'?'Rules':j.options.annotateModel,j.preview,j.ownerName)
+            attachLayer(fresh,j.config.annotate.provider==='rules'?'Rules':j.preview[0]?.model||j.options.annotateModel,j.preview,j.ownerName)
             save(fresh);j.state='complete';j.eta=0;message(j,'Saved a separate timeline');persisted(j)
         })()
     }catch(error){
