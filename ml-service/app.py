@@ -245,7 +245,7 @@ async def process_recording(body: RecordingRequest):
     logger.info("model1: annotated %d/%d events", len(preds), len(events))
 
     content = [
-        json.dumps({"idx": idx, "depth": v["depth"], "summary": v["summary"], "xml": events[idx].xml})
+        model1.event_line(events[idx], v, events[idx].xml)
         for idx, v in sorted(preds.items())
     ] + found
 

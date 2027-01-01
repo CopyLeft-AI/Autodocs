@@ -185,7 +185,8 @@ row inside an output, for example where installing follows downloading. For ever
 output it names the program that speaks (`apt`), or `unknown`. The header of the
 recording says which program it begins with (`SHELL`, or `command`). Model 1 gets
 this name, and for an input also the last rows on the screen, so that it knows
-which question a `n` answers.
+which question a `n` answers. A result carries it as `"program"` on the line of
+an event.
 The rules are plain language in `prompts/`:
 
 - `conversation_common.txt`: the goal, how to read a recording, what a segment

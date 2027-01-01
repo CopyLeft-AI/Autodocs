@@ -224,6 +224,12 @@ def screen_before(events: Sequence[Event], idx: int) -> str:
     return "\n".join(shorten(row, 120) for row in shown[-3:])
 
 
+def event_line(event: Event, label: Dict, xml: str) -> str:
+    """One event as a line of a job's result."""
+    line = {"idx": event.idx, "depth": label["depth"], "summary": label["summary"], "xml": xml}
+    return json.dumps({**line, "program": event.program} if event.program else line)
+
+
 def last_input(events: Sequence[Event], idx: int) -> str:
     """What the person did directly before this output, as far as the terminal showed it."""
     if idx == 0 or "<user_input" in (events[idx].prompt_xml or events[idx].xml):

@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Show the program of each step, and count the steps per tool
 - Name the command that speaks, and ask again about deletions
 - Read output as the screen showed it, and name the program
 - Mark errors and their repair, red and green in the tree and graphs
