@@ -15,6 +15,8 @@ export AUTODOCS_RELEASE := $(COMMIT)
 export AUTODOCS_STATE_DIR := $(STATE)
 
 .PHONY: help deploy build-only verify guard
+.PHONY: doctor status verify-backups smoke-test
+.PHONY: disk-report
 
 guard:
 	@test "$${AUTODOCS_DEPLOY_LOCK_HELD:-}" = 1 || { echo "Abbruch: Nur make deploy ist erlaubt." >&2; exit 1; }
@@ -23,6 +25,12 @@ help:
 	@echo "make deploy TARGET=DEV IP=<IP> - Ziel deployen"
 	@echo "make build-only TARGET=DEV IP=<IP> - Sichern und bauen, ohne Migration"
 	@echo "make verify TARGET=DEV IP=<IP> - Ziel prüfen"
+	@echo "make doctor TARGET=DEV IP=<IP> - Voraussetzungen prüfen"
+	@echo "make status TARGET=DEV IP=<IP> - Release und Health anzeigen"
+	@echo "make verify-backups TARGET=DEV IP=<IP> - Backups prüfen"
+	@echo "make smoke-test TARGET=DEV IP=<IP> - API und DB prüfen"
+	@echo "make disk-report TARGET=DEV IP=<IP> - Speicher untersuchen"
+
 	@echo "State: $(STATE)"
 
 deploy:
@@ -52,7 +60,10 @@ $(STATE)/backups/autodocs-data.tar.gz: $(STATE)/backups/autodocs.dump | guard
 $(STATE)/backups/systemd-overrides.tar.gz: $(STATE)/backups/autodocs-data.tar.gz | guard
 	@$(SCRIPTS)/backup.sh systemd "$@"
 
-$(STATE)/staged.done: $(STATE)/backups/systemd-overrides.tar.gz | guard
+$(STATE)/backups/SHA256SUMS: $(STATE)/backups/systemd-overrides.tar.gz | guard
+	@$(SCRIPTS)/backup-manifest.sh "$@"
+
+$(STATE)/staged.done: $(STATE)/backups/SHA256SUMS | guard
 	@$(SCRIPTS)/stage.sh
 	@touch "$@"
 
@@ -61,6 +72,7 @@ $(STATE)/built.done: $(STATE)/staged.done | guard
 	@touch "$@"
 
 $(STATE)/migration.done: $(STATE)/built.done | guard
+	@$(SCRIPTS)/verify-backups.sh
 	@$(SCRIPTS)/migrate.sh
 	@touch "$@"
 
@@ -74,4 +86,22 @@ $(STATE)/web-healthy.done: $(STATE)/ml-healthy.done | guard
 
 $(STATE)/deployed.done: $(STATE)/web-healthy.done | guard
 	@$(SCRIPTS)/verify.sh --expected-release
+	@$(SCRIPTS)/smoke-test.sh
 	@touch "$@"
+
+# Zusätzliche Betriebsprüfungen; keine Deployment-Mutationen.
+doctor:
+	@"$(SCRIPTS)/doctor.sh"
+
+status:
+	@"$(SCRIPTS)/status.sh"
+
+verify-backups:
+	@"$(SCRIPTS)/verify-backups.sh"
+
+smoke-test:
+	@"$(SCRIPTS)/smoke-test.sh"
+
+# Lesende Speicherdiagnose ohne Loeschen oder Paketveraenderungen.
+disk-report:
+	@"$(SCRIPTS)/disk-report.sh"

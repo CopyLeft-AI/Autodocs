@@ -21,6 +21,15 @@ require_command() {
 }
 
 load_config() {
+    local access_mode="${1:-deploy}"
+
+    [[ "$#" -le 1 ]] ||
+        die "Zu viele Parameter fuer load_config."
+
+    case "$access_mode" in
+        deploy|read-only) ;;
+        *) die "Unbekannter Konfigurationsmodus." ;;
+    esac
     : "${AUTODOCS_TARGET:?TARGET fehlt}"
     : "${AUTODOCS_IP:?IP fehlt}"
 
@@ -63,9 +72,13 @@ load_config() {
     [[ -n "${PROD_WEB_URL:-}" ]] ||
         die "Web-Health-URL fehlt."
 
-    [[ -n "${AUTODOCS_ALLOWED_BRANCH:-}" &&
-       "$(git -C "$REPO_ROOT" branch --show-current)" == "$AUTODOCS_ALLOWED_BRANCH" ]] ||
-        die "Git-Branch fuer dieses Ziel nicht freigegeben."
+    # Schreibende Operationen behalten die private Branch-Freigabe.
+    # Nur die vier expliziten Diagnose-Skripte verwenden read-only.
+    if [[ "$access_mode" == "deploy" ]]; then
+        [[ -n "${AUTODOCS_ALLOWED_BRANCH:-}" &&
+           "$(git -C "$REPO_ROOT" branch --show-current)" == "$AUTODOCS_ALLOWED_BRANCH" ]] ||
+            die "Git-Branch fuer dieses Ziel nicht freigegeben."
+    fi
 
     PROD_RELEASE_DIR="${PROD_RELEASE_DIR:-/home/autodocs-releases}"
     PROD_DATABASE="${PROD_DATABASE:-autodocs}"
