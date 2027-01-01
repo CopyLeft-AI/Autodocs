@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Count steps and errors by program without double-counting goals
 - Explore nested goals and terminal events with Julia’s session graph layout
 - Show in-progress annotations on the timeline, in the list and alongside model reasoning
 - Navigate the event tree by last item, start time and individual terminal entries
@@ -72,6 +73,7 @@ All notable changes to this project are documented here, following
 ## Previous implementation before the rewrite
 
 ### Added
+- Count steps and errors by program without double-counting goals
 - Explore nested goals and terminal events with Julia’s session graph layout
 - Show in-progress annotations on the timeline, in the list and alongside model reasoning
 - Navigate the event tree by last item, start time and individual terminal entries

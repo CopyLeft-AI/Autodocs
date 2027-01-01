@@ -1,7 +1,7 @@
 <template>
  <section class="stack">
   <select v-model="layer" aria-label="Graph timeline"><option v-for="l in session.layers" :key="l.id" :value="l.id">{{l.name}}</option></select>
-  <div class="tabs"><button v-for="tab in ['Event graph','Goal map']" :key="tab" :aria-pressed="mode===tab" :class="{active:mode===tab}" @click="mode=tab">{{tab}}</button></div>
+  <div class="tabs"><button v-for="tab in ['Event graph','Goal map','Steps per tool']" :key="tab" :aria-pressed="mode===tab" :class="{active:mode===tab}" @click="mode=tab">{{tab}}</button></div>
   <template v-if="mode==='Goal map'">
     <small>{{map.loose}} steps outside goals</small>
     <div class="goals">
@@ -11,6 +11,12 @@
       </div>
     </div>
   </template>
+  <section v-else-if="mode==='Steps per tool'">
+    <details v-for="group of stepsPerTool(roots)" :key="group.program??''">
+      <summary>{{group.program||'Unassigned'}} · {{group.steps.length}} steps · {{group.errors}} errors</summary>
+      <button class="link wrap" v-for="n of group.steps" :key="n.id" @click="emit('select',n)">{{clock(n.start)}} {{n.text}}</button>
+    </details>
+  </section>
   <div v-else class="events">
     <button v-for="(n,i) of events" :key="n.id" :class="{bad:n.kind==='mistake'||n.result==='failure',fixed:n.kind==='fix'}" :style="{gridColumn:snake(i,2).column+1,gridRow:snake(i,2).row+1}" @click="emit('select',n)">
       <small>{{i+1}} · {{n.tool||actorOf(keys,n)}} · {{clock(n.start)}}</small>{{n.text}}
@@ -22,7 +28,7 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
 import {clock,type Note,type Session} from '../../../shared-types/records'
-import {tree,goalMap,snake,actorOf} from '../../../shared-types/event-map'
+import {tree,stepsPerTool,goalMap,snake,actorOf} from '../../../shared-types/event-map'
 const props=defineProps<{session:Session}>()
 const emit=defineEmits<{select:[n:Note]}>()
 const mode=ref('Event graph'),layer=ref(props.session.notes.at(-1)?.layer??props.session.layers[0]?.id)

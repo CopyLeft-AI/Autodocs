@@ -98,3 +98,26 @@ export function goalMap(tree: TreeNode[], keyTimes: number[] = [], isOpen: (id: 
     loose: tree.filter((node) => node.children.length === 0).length,
   };
 }
+export interface ToolSteps {
+  /** Null for the steps for which nobody named a program. */
+  program: string | null;
+  steps: Annotation[];
+  errors: number;
+}
+
+/** The single steps of a session for each program, the most used first. Branches are left out: their steps are here. */
+export function stepsPerTool(tree: TreeNode[]): ToolSteps[] {
+  const tools = new Map<string | null, ToolSteps>();
+  const visit = (nodes: TreeNode[]) => {
+    for (const { annotation, children } of nodes) {
+      if (children.length > 0) { visit(children); continue; }
+      const tool = tools.get(annotation.program) ?? { program: annotation.program, steps: [], errors: 0 };
+      tools.set(annotation.program, tool);
+      tool.steps.push(annotation);
+      tool.errors += Number(annotation.mark === 'error');
+    }
+  };
+  visit(tree);
+  return [...tools.values()].sort((a, b) =>
+    Number(a.program === null) - Number(b.program === null) || b.steps.length - a.steps.length || a.program!.localeCompare(b.program!));
+}
