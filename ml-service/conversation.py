@@ -8,7 +8,8 @@ from the trained Model 0 in three ways:
 - There is no fixed list of segment kinds. The rules are plain language, in
   prompts/conversation_*.txt; only the model decides where a segment begins.
 - Both models get the same first part of the prompt, and neither sees colors
-  and cursor movements.
+  and cursor movements. What the person does stands in one line per action
+  instead of one per key (reading.py).
 
 A recording longer than the context buffer is read in parts. A part never ends
 at a place chosen by this code: the last segment a request finds is read again,
@@ -31,6 +32,7 @@ from context_window import context_tokens, estimate_tokens
 from inference_retry import InferenceTarget, inference_target, run_inference, subject
 from llamacpp_chat import AnswerTooLong, chat_completion as llama_chat_completion
 from parser0 import KEY_NAME_RE
+from reading import Line, as_xml, read_lines, shorten
 
 PROMPTS = Path(__file__).with_name("prompts")
 # The first line of a request has this number. The example in the prompt counts
@@ -45,13 +47,15 @@ LABEL_TOKENS = 500
 LINE_CHARS = 300
 TYPED_CHARS = 200
 TEMPLATE_TOKENS = 64
+# A list of segments for more lines than this would not fit into the answer.
+LONGEST_PART = 60
 # A request that fails because it is too long is halved down to this many lines.
-SMALLEST_PART = 10
+SMALLEST_PART = 6
+# An answer may leave out this many lines at the beginning of a part.
+MAY_SKIP = 2
 
-_TIMESTAMP = re.compile(r'timestamp="[^"]*"')
-_ELEMENT = re.compile(r"(<[^>]*>)(.*)(</\w+>)", re.DOTALL)
 _KEY = re.compile(r"<user_input\b[^>/]*>([^<]*)</user_input>")
-_START = re.compile(r'(?:: "(?P<text>.*)" )?\bon line (?P<line>\d+)[ .]*$', re.MULTILINE)
+_START = re.compile(r'(?:: *"(?P<text>.*)" *)?\bon line (?P<line>\d+)[ .]*$', re.MULTILINE)
 
 
 @lru_cache(maxsize=None)
@@ -65,95 +69,47 @@ def is_blank(chunk) -> bool:
     return chunk.text.endswith("/>")
 
 
-def shorten(text: str, limit: int) -> str:
-    """The beginning and the end of a long text, and how much is left out."""
-    if len(text) <= limit:
-        return text
-    head, tail = limit * 2 // 3, limit // 3
-    return f"{text[:head]} ... [{len(text) - head - tail} characters left out] ... {text[-tail:]}"
-
-
-def _shorten_line(xml: str) -> str:
-    opening, inner, closing = _ELEMENT.fullmatch(xml).groups()
-    return opening + shorten(inner, LINE_CHARS) + closing
-
-
-def build_split_prompt(chunks: Sequence, first: int, end: int) -> str:
-    """Ask for the segments in chunks[first:end]."""
-    lines = [
-        _TIMESTAMP.sub(f'line="{FIRST_LINE + i - first}"', _shorten_line(chunks[i].text), count=1)
-        for i in range(first, end) if not is_blank(chunks[i])
-    ]
+def build_split_prompt(lines: Sequence[Line], first: int, end: int) -> str:
+    """Ask for the segments in lines[first:end]."""
     heading = f"### RECORDING, line {FIRST_LINE} to line {FIRST_LINE + end - first - 1}"
-    return "\n\n".join((prompt_text("common"), prompt_text("model0"), "\n".join((heading, *lines))))
+    recording = [as_xml(line, LINE_CHARS, FIRST_LINE + i) for i, line in enumerate(lines[first:end])]
+    return "\n\n".join((prompt_text("common"), prompt_text("model0"), "\n".join((heading, *recording))))
 
 
-def read_starts(answer: str, chunks: Sequence, first: int, end: int) -> List[int]:
-    """Chunks of the part that the answer names as the first of a segment.
+def _begins_with(line: Line, text: str) -> bool:
+    """Whether the model can mean this line when it quotes `text`."""
+    quoted, shown = ("".join(html.unescape(t).split()) for t in (text, line.text))
+    return bool(quoted) and shown.startswith(quoted[:20])
 
-    Models name the text of an input reliably, but often the line of a later
-    key. So the text they chose is looked up: its first key begins the segment.
+
+def read_starts(answer: str, lines: Sequence[Line], first: int, end: int) -> List[int]:
+    """The lines of the part that the answer names as the first of a segment.
+
+    Models copy the text reliably, but sometimes the number of a line next to it.
+    So if the text is not in the named line, but in one close to it, that is meant.
     """
-    named = {}
+    starts = set()
     for match in _START.finditer(answer):
         index = first + int(match["line"]) - FIRST_LINE
-        if first <= index < end:
-            named.setdefault(index, match["text"])
-    starts: List[int] = []
-    for index in sorted(named):
-        text = named[index]
-        if chunks[index].text.startswith("<user_input"):
-            if text:
-                index = _first_key(chunks, index, text, starts[-1] + 1 if starts else first, end)
-        elif text == "":
+        text = match["text"]
+        if not first <= index < end:
+            continue
+        if text == "" and not lines[index].person:
             continue  # A program that says nothing has no segment.
-        starts.append(index)
-    return starts
+        if text and not _begins_with(lines[index], text):
+            near = [i for i in range(max(first, index - 3), min(end, index + 4)) if _begins_with(lines[i], text)]
+            index = near[0] if len(near) == 1 else index
+        starts.add(index)
+    return sorted(starts)
 
 
-def _first_key(chunks: Sequence, index: int, text: str, earliest: int, end: int) -> int:
-    """The first key of the input `text` that has a key at `index`, if it fits."""
-    typed = {i: _keys(chunks[i].text) for i in range(earliest, end) if chunks[i].text.startswith("<user_input")}
-    enters = [i for i in typed if _is_enter(chunks[i].text)]
-    # The input goes from after the Enter before it to its own Enter.
-    after = max((i for i in enters if i < index), default=-1)
-    until = min((i for i in enters if i >= index), default=end)
-    keys = [i for i in typed if after < i <= until]
-    wanted, found = html.unescape(text).strip(), index
-    if KEY_NAME_RE.fullmatch(wanted):
-        # A special key that is pressed several times is named once.
-        for start in reversed([i for i in keys if i <= index]):
-            if typed[start] != wanted:
-                break
-            found = start
-        return found
-    for start in reversed([i for i in keys if i <= index]):
-        joined = ""
-        for i in keys[keys.index(start):]:
-            joined += typed[i]
-            if i >= index and joined.strip() == wanted:
-                found = start
-            if len(joined.strip()) > len(wanted):
-                break
-    return found
-
-
-def _keys(xml: str) -> str:
-    return html.unescape("".join(_KEY.findall(xml)))
-
-
-def _is_enter(xml: str) -> bool:
-    key = _KEY.fullmatch(xml.strip())
-    return bool(key) and key[1] != "" and not key[1].strip("\r\n")
-
-
-def last_that_fits(chunks: Sequence, first: int, step: StepConfig) -> int:
+def last_that_fits(lines: Sequence[Line], first: int, step: StepConfig) -> int:
     """End of the longest part from `first` that leaves room for the answer."""
     room = context_tokens() - step.output_tokens - TEMPLATE_TOKENS
-    low, high = first + 1, len(chunks)
+    low, high = first + 1, min(len(lines), first + LONGEST_PART)
     while low < high:
         middle = (low + high + 1) // 2
-        if estimate_tokens(build_split_prompt(chunks, first, middle)) <= room:
+        if estimate_tokens(build_split_prompt(lines, first, middle)) <= room:
             low = middle
         else:
             high = middle - 1
@@ -212,19 +168,18 @@ async def stream_split_decisions(
     # key, runs out of tokens and then lists the keys instead of the segments.
     full = replace(step, max_tokens=max(step.max_tokens, ANSWER_TOKENS), allow_thinking=False)
     limiter = limiter or RequestLimiter(1)
-    total = len(chunks)
-    last_visible = max((i for i in range(total) if not is_blank(chunks[i])), default=-1)
+    lines = read_lines([chunk.text for chunk in chunks])
+    total = len(lines)
 
     async def ask(first: int, end: int) -> Tuple[int, List[int]]:
         """Segment starts from `first`, and the end of the part they are for."""
-        opening = next((i for i in range(first, end) if not is_blank(chunks[i])), first)
         incomplete: Optional[Tuple[int, List[int]]] = None
         while True:
             # One line of the answer per segment: a short part needs a short answer,
             # and a model that repeats itself is stopped early.
             step = replace(full, max_tokens=min(full.max_tokens, 200 + 40 * (end - first)))
             token = subject.set(f"lines {first + 1}-{end}/{total}")
-            target_token = inference_target.set(InferenceTarget(chunk_index=first))
+            target_token = inference_target.set(InferenceTarget(chunk_index=lines[first].start))
             failure: Exception = RuntimeError(
                 f"Model 0 named no segment in lines {first + 1} to {end} of {total}."
             )
@@ -232,13 +187,12 @@ async def stream_split_decisions(
                 async with limiter.slot(RequestLimiter.BOUNDARY_PRIORITY):
                     if before_request:
                         await before_request()
-                    prompt = build_split_prompt(chunks, first, end)
+                    prompt = build_split_prompt(lines, first, end)
                     answer = await run_inference(step, lambda: complete(client, prompt, step, defer_long_retries=defer_long_retries))
-                starts = read_starts(answer, chunks, first, end)
+                starts = read_starts(answer, lines, first, end)
                 # A part begins where a segment begins. If the answer begins much
                 # later, the model skipped lines: ask for exactly these again.
-                skipped = sum(not is_blank(chunks[i]) for i in range(opening, starts[0])) if starts else 0
-                if starts and skipped <= SMALLEST_PART:
+                if starts and starts[0] - first <= MAY_SKIP:
                     return end, starts
                 if starts:
                     incomplete = incomplete or (end, starts)
@@ -254,7 +208,7 @@ async def stream_split_decisions(
                 failure = error
                 # Too short to halve again: use what the model did name.
                 if end - first <= SMALLEST_PART and isinstance(error, AnswerTooLong):
-                    starts = read_starts(error.partial, chunks, first, end)
+                    starts = read_starts(error.partial, lines, first, end)
                     if starts:
                         return end, starts
             finally:
@@ -265,24 +219,24 @@ async def stream_split_decisions(
             end = first + (end - first) // 2
 
     first = 0
-    begins = True  # Whether chunks[first] is known to begin a segment.
+    begins = True  # Whether lines[first] is known to begin a segment.
+    # What comes before the first readable line belongs to it.
+    done = 0
     while first < total:
-        if first > last_visible:
-            end, starts = total, []
-        else:
-            end, starts = await ask(first, last_that_fits(chunks, first, full))
-        # Control codes before the first text are part of the first segment.
-        opening = next((i for i in range(first, end) if not is_blank(chunks[i])), first)
-        starts = [first if i == opening else i for i in starts]
-        last = max(starts, default=first)
+        end, starts = await ask(first, last_that_fits(lines, first, full))
+        last = starts[-1]
         # Read the last segment again unless it is the only one, or nothing
         # follows it: the part may end inside it, or the model stopped early.
-        if last > first and last < last_visible:
+        if last > first and last < total - 1:
             end = last
-        for i in range(first, end):
-            yield i, chunks[i], begins if i == first else i in starts
+        named = {lines[i].start for i in starts if first < i < end}
+        until = lines[end].start if end < total else len(chunks)
+        for i in range(done, until):
+            yield i, chunks[i], begins if i == done else i in named
         begins = end == last
-        first = end
+        first, done = end, until
+    for i in range(done, len(chunks)):
+        yield i, chunks[i], i == 0
 
 
 def typed_text(event_xml: str) -> Optional[str]:
