@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Legacy deployment · add locked build-only phase for DEV and PROD
 - Legacy deployment · select target and IP from private config
 - Legacy deployment · authorize PR13 deployment branch
 - Legacy deployment · retry npm downloads on network timeouts

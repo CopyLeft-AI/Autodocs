@@ -14,18 +14,22 @@ export AUTODOCS_REPO_ROOT := $(ROOT)
 export AUTODOCS_RELEASE := $(COMMIT)
 export AUTODOCS_STATE_DIR := $(STATE)
 
-.PHONY: help deploy verify guard
+.PHONY: help deploy build-only verify guard
 
 guard:
 	@test "$${AUTODOCS_DEPLOY_LOCK_HELD:-}" = 1 || { echo "Abbruch: Nur make deploy ist erlaubt." >&2; exit 1; }
 
 help:
 	@echo "make deploy TARGET=DEV IP=<IP> - Ziel deployen"
+	@echo "make build-only TARGET=DEV IP=<IP> - Sichern und bauen, ohne Migration"
 	@echo "make verify TARGET=DEV IP=<IP> - Ziel prüfen"
 	@echo "State: $(STATE)"
 
 deploy:
 	@"$(SCRIPTS)/local-lock.sh" "$(SCRIPTS)/locked-deploy.sh"
+
+build-only:
+	@"$(SCRIPTS)/local-lock.sh" "$(SCRIPTS)/locked-deploy.sh" --build-only
 
 verify:
 	@$(SCRIPTS)/verify.sh
