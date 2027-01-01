@@ -34,6 +34,14 @@ remote_script=$(cat <<REMOTE
 set -Eeuo pipefail
 umask 022
 
+# DEV: Temporaere Build-Dateien und npm-Cache auf /home ablegen.
+install -d -o root -g root -m 0700 \
+    '$PROD_RELEASE_DIR/.build-temp-$short' \
+    '$PROD_RELEASE_DIR/.npm-cache'
+
+export TMPDIR='$PROD_RELEASE_DIR/.build-temp-$short'
+export npm_config_cache='$PROD_RELEASE_DIR/.npm-cache'
+
 release='$release'
 web="\$release/autodocs-app"
 ml="\$release/ml-service"

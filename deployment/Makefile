@@ -6,7 +6,7 @@ SHELL := /bin/bash
 ROOT := $(abspath $(CURDIR)/..)
 SCRIPTS := $(CURDIR)/scripts
 COMMIT := $(shell git -C "$(ROOT)" rev-parse HEAD)
-STATE := $(CURDIR)/state/production/$(COMMIT)
+STATE := /home/demo/.local/state/autodocs-deployment/production/$(COMMIT)
 
 export AUTODOCS_REPO_ROOT := $(ROOT)
 export AUTODOCS_RELEASE := $(COMMIT)
