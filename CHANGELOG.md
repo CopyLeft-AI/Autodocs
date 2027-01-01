@@ -6,6 +6,7 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Added
+- Show terminal dimensions at the playhead and on a selectable Window track
 - Shorten long pauses on the timeline while preserving recording timestamps
 - Stream hosted analysis jobs into the editor and release transient recordings after import
 - Import conversation events, nested goals, programs, repairs and verdicts into review timelines
@@ -68,6 +69,7 @@ All notable changes to this project are documented here, following
 ## Previous implementation before the rewrite
 
 ### Added
+- Show terminal dimensions at the playhead and on a selectable Window track
 - Shorten long pauses on the timeline while preserving recording timestamps
 - Stream hosted analysis jobs into the editor and release transient recordings after import
 - Import conversation events, nested goals, programs, repairs and verdicts into review timelines

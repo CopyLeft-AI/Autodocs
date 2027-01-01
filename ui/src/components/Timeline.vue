@@ -16,6 +16,7 @@
         <label><input type="checkbox" v-model="loop">Loop</label>
     </div>
     <div class="actions">
+        <button v-if="currentWindow" class="quiet" :aria-pressed="showWindows" @click="showWindows=!showWindows">Window {{sizeText(currentWindow)}}</button>
         <Button class="quiet" label="Fit" @click="zoom=1"/>
         <Button class="quiet" aria-label="Zoom out" @click="scale(.5)"><IconMinus/></Button>
         <Button class="quiet" aria-label="Zoom in" @click="scale(2)"><IconPlus/></Button>
@@ -26,7 +27,7 @@
  <div class="tracks">
     <div class="labels">
         <button class="link" v-if="session.access!=='viewer'" @click="emit('layer')">+ Timeline</button><div v-else>Time</div>
-        <div>Terminal</div>
+        <div>Terminal</div><div v-if="showWindows">Window</div>
         <div v-for="row in layers" :key="row.id" :style="{height:row.height+'px'}">
             <button type="button" class="quiet fill" :style="{color:row.color}" :aria-pressed="pinned.has(row.id)" @dblclick.prevent="rename(row.id)" @keydown.f2.prevent="rename(row.id)" @click="pin(row.id)" :title="row.name+(session.access==='viewer'?' · pin track':' · pin track, double-click or press F2 to rename')">{{pinned.has(row.id)?'• ':''}}{{row.name}}</button>
             <button class="quiet" :aria-label="(muted.has(row.id)?'Show ':'Hide ')+row.name" :aria-pressed="muted.has(row.id)" @click="mute(row.id)"><IconEyeOff v-if="muted.has(row.id)"/><IconEye v-else/></button>
@@ -39,6 +40,9 @@
             </div>
             <div class="strip">
                 <span v-for="step in session.steps" :key="step.id" :title="step.command" class="block command" :style="bar(step.start,step.end)">{{step.command}}</span>
+            </div>
+            <div v-if="showWindows" class="strip">
+                <button v-for="w in sizes" :key="w.startMs" class="block" :style="bar(w.startMs/1000,w.endMs/1000)" :title="sizeText(w)" @pointerdown.stop @click="emit('seek',w.startMs/1000)">{{sizeText(w)}}</button>
             </div>
             <div class="strip" v-for="row in layers" :key="row.id" :style="{height:row.height+'px'}">
                 <template v-if="!muted.has(row.id)">
@@ -59,6 +63,7 @@ import {computed,ref,watch,nextTick} from 'vue'
 import {IconEye,IconEyeOff,IconPlayerPauseFilled,IconPlayerPlayFilled,IconMinus,IconPlus} from '@tabler/icons-vue'
 import Button from 'primevue/button'
 import {clock,parse_clock,type Note,type Session} from '../../../shared-types/records'
+import {sizeAt,sizeText,windowSizes} from '../../../shared-types/window-size'
 import {findPauses,pausedTime,shortenPauses} from '../../../shared-types/pauses'
 import {notify} from '../services/status'
 const props=defineProps<{session:Session;at:number;a:number;b:number;selected:string;playing:boolean}>()
@@ -75,6 +80,9 @@ function pin(id:string):void{
     if(pinned.value.has(id))pinned.value.delete(id)
     else pinned.value.add(id)
 }
+const showWindows=ref(false)
+const sizes=computed(()=>windowSizes(props.session.recording))
+const currentWindow=computed(()=>sizeAt(sizes.value,props.at*1000))
 const compress=ref<boolean>()
 const pauses=computed(()=>findPauses(props.session.recording.frames.map(f=>({timeMs:f[0]*1000})),props.session.duration*1000))
 const idle=computed(()=>pausedTime(pauses.value,0,props.session.duration*1000))
