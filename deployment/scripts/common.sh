@@ -21,22 +21,51 @@ require_command() {
 }
 
 load_config() {
-    local config="${AUTODOCS_CONFIG:-$DEPLOY_DIR/config.env}"
+    : "${AUTODOCS_TARGET:?TARGET fehlt}"
+    : "${AUTODOCS_IP:?IP fehlt}"
 
-    [[ -f "$config" ]] ||
-        die "Konfiguration fehlt: $config"
+    case "$AUTODOCS_TARGET" in
+        DEV|PROD) ;;
+        *) die "TARGET muss DEV oder PROD sein." ;;
+    esac
 
-    # Lokale, vom Administrator verwaltete Konfigurationsdatei.
-    # shellcheck source=/dev/null
+    # [.] statt maskiertem Punkt: keine Backslash-Probleme.
+    [[ "$AUTODOCS_IP" =~ ^[0-9]{1,3}([.][0-9]{1,3}){3}$ ]] ||
+        die "Ungueltige IP-Adresse."
+
+    local config_dir="/home/demo/.config/autodocs-deployment"
+    local config="$config_dir/$AUTODOCS_TARGET.env"
+
+    [[ -d "$config_dir" && ! -L "$config_dir" ]] ||
+        die "Privates Konfigurationsverzeichnis fehlt."
+
+    [[ "$(stat -c '%u:%a' "$config_dir")" == "$(id -u):700" ]] ||
+        die "Unsichere Konfigurationsverzeichnis-Rechte."
+
+    [[ -f "$config" && ! -L "$config" ]] ||
+        die "Private Zielkonfiguration fehlt."
+
+    [[ "$(stat -c '%u:%a' "$config")" == "$(id -u):600" ]] ||
+        die "Unsichere Konfigurationsdatei-Rechte."
+
+    # Private Datei außerhalb des Git-Repositories.
     source "$config"
 
-    : "${PROD_SSH:?PROD_SSH fehlt in der Konfiguration}"
-    : "${PROD_WEB_URL:?PROD_WEB_URL fehlt in der Konfiguration}"
+    [[ "${AUTODOCS_ALLOWED_TARGET:-}" == "$AUTODOCS_TARGET" ]] ||
+        die "TARGET stimmt nicht mit der privaten Freigabe ueberein."
 
-    # Sicherheitsgrenze fuer diese DEV-Testversion.
-    [[ "$PROD_SSH" == "demo@172.16.0.9" &&
-       "$(git -C "$REPO_ROOT" branch --show-current)" == "release/dev-pr13" ]] ||
-        die "ABBRUCH: Dieses Make-Deployment darf ausschliesslich DEV (172.16.0.9) ansprechen."
+    [[ "${AUTODOCS_ALLOWED_IP:-}" == "$AUTODOCS_IP" ]] ||
+        die "IP stimmt nicht mit der privaten Freigabe ueberein."
+
+    [[ "${PROD_SSH:-}" == "demo@$AUTODOCS_IP" ]] ||
+        die "SSH-Ziel stimmt nicht mit der privaten Freigabe ueberein."
+
+    [[ -n "${PROD_WEB_URL:-}" ]] ||
+        die "Web-Health-URL fehlt."
+
+    [[ -n "${AUTODOCS_ALLOWED_BRANCH:-}" &&
+       "$(git -C "$REPO_ROOT" branch --show-current)" == "$AUTODOCS_ALLOWED_BRANCH" ]] ||
+        die "Git-Branch fuer dieses Ziel nicht freigegeben."
 
     PROD_RELEASE_DIR="${PROD_RELEASE_DIR:-/home/autodocs-releases}"
     PROD_DATABASE="${PROD_DATABASE:-autodocs}"
@@ -46,7 +75,11 @@ load_config() {
     PROD_ML_HEALTH_URL="${PROD_ML_HEALTH_URL:-http://127.0.0.1:8500/health}"
 
     AUTODOCS_RELEASE="${AUTODOCS_RELEASE:-$(git -C "$REPO_ROOT" rev-parse HEAD)}"
-    AUTODOCS_STATE_DIR="${AUTODOCS_STATE_DIR:-/home/demo/.local/state/autodocs-deployment/production/$AUTODOCS_RELEASE}"
+    local expected_state="/home/demo/.local/state/autodocs-deployment/$AUTODOCS_TARGET/$AUTODOCS_RELEASE"
+    AUTODOCS_STATE_DIR="${AUTODOCS_STATE_DIR:-$expected_state}"
+
+    [[ "$AUTODOCS_STATE_DIR" == "$expected_state" ]] ||
+        die "Statusverzeichnis passt nicht zu TARGET und Commit."
 
     [[ "$AUTODOCS_RELEASE" =~ ^[0-9a-f]{40}$ ]] ||
         die "Ungueltiger Release-Commit: $AUTODOCS_RELEASE"
@@ -54,6 +87,7 @@ load_config() {
     export PROD_SSH PROD_WEB_URL PROD_RELEASE_DIR PROD_DATABASE
     export PROD_DATA_DIR PROD_WEB_SERVICE PROD_ML_SERVICE
     export PROD_ML_HEALTH_URL AUTODOCS_RELEASE AUTODOCS_STATE_DIR
+    export AUTODOCS_TARGET AUTODOCS_IP AUTODOCS_ALLOWED_BRANCH
 }
 
 ssh_prod() {

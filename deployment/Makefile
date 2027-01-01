@@ -6,8 +6,10 @@ SHELL := /bin/bash
 ROOT := $(abspath $(CURDIR)/..)
 SCRIPTS := $(CURDIR)/scripts
 COMMIT := $(shell git -C "$(ROOT)" rev-parse HEAD)
-STATE := /home/demo/.local/state/autodocs-deployment/production/$(COMMIT)
+STATE := /home/demo/.local/state/autodocs-deployment/$(TARGET)/$(COMMIT)
 
+export AUTODOCS_TARGET := $(TARGET)
+export AUTODOCS_IP := $(IP)
 export AUTODOCS_REPO_ROOT := $(ROOT)
 export AUTODOCS_RELEASE := $(COMMIT)
 export AUTODOCS_STATE_DIR := $(STATE)
@@ -18,8 +20,8 @@ guard:
 	@test "$${AUTODOCS_DEPLOY_LOCK_HELD:-}" = 1 || { echo "Abbruch: Nur make deploy ist erlaubt." >&2; exit 1; }
 
 help:
-	@echo "make deploy  - Deployment anhand der Statusdateien ausführen"
-	@echo "make verify  - Aktives PROD-Release erneut prüfen"
+	@echo "make deploy TARGET=DEV IP=<IP> - Ziel deployen"
+	@echo "make verify TARGET=DEV IP=<IP> - Ziel prüfen"
 	@echo "State: $(STATE)"
 
 deploy:
